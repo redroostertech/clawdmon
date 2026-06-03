@@ -59,6 +59,12 @@ clawdmon_sdk.init(dsn="http://localhost:5305", release="myapp@1.2.3",
 const clawdmon = require('clawdmon');
 clawdmon.init({ dsn: 'http://localhost:5305', release: 'myapp@1.2.3' });
 ```
+```swift
+// iOS / macOS — embed ClawdmonKit (works on simulator and device)
+import ClawdmonKit
+Clawdmon.start(dsn: "http://localhost:5305", release: "ADIO@1.4.0", commit: "abc1234")
+```
+For iOS specifics (device LAN IP, ATS, `.ips` crash-report ingest, symbolication), see **[docs/IOS.md](docs/IOS.md)**.
 
 **3. Diagnose a single event** (e.g. a Sentry payload) from a file or stdin:
 

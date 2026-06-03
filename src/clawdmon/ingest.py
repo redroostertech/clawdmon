@@ -7,11 +7,15 @@ canonical schema.
 
 Supported sources:
   - native : payloads already in (or close to) the clawdmon schema
+             (this is what the Python/Node/Apple SDKs send)
   - sentry : Sentry "store"/event JSON (exception.values[].stacktrace.frames[])
   - otel   : OTel span with exception event attributes / log record
+  - ios    : Apple .ips crash report (JSON header line + JSON body) for
+             un-instrumented apps / DiagnosticReports
 """
 from __future__ import annotations
 
+import json
 from typing import Any, Dict, List
 
 from .schema import Breadcrumb, ErrorEvent, Frame, SchemaError
@@ -25,11 +29,47 @@ def normalize(payload: Dict[str, Any], source: str = "auto") -> ErrorEvent:
         return _from_sentry(payload)
     if source == "otel":
         return _from_otel(payload)
+    if source in ("ios", "ips"):
+        return _from_ios(payload)
     if source == "native":
         ev = ErrorEvent.from_dict(payload)
         ev.source = "native"
         return ev
     raise SchemaError(f"unknown ingest source: {source!r}")
+
+
+def parse_ips_text(raw: str) -> Dict[str, Any]:
+    """Parse an Apple ``.ips`` crash report (header JSON line + body JSON).
+
+    Returns a single merged dict suitable for ``normalize(..., source='ios')``.
+    Also tolerates a plain single-JSON-object input.
+    """
+    raw = raw.strip()
+    if not raw:
+        raise SchemaError("empty .ips input")
+    first_nl = raw.find("\n")
+    if first_nl == -1:
+        # Single JSON object (no header line).
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise SchemaError(f"invalid .ips JSON: {exc}") from exc
+    header_str, body_str = raw[:first_nl], raw[first_nl + 1:]
+    merged: Dict[str, Any] = {}
+    try:
+        header = json.loads(header_str)
+        if isinstance(header, dict):
+            merged.update(header)
+    except json.JSONDecodeError:
+        pass  # some .ips have no header line; treat whole thing as body
+        body_str = raw
+    try:
+        body = json.loads(body_str)
+    except json.JSONDecodeError as exc:
+        raise SchemaError(f"invalid .ips body JSON: {exc}") from exc
+    if isinstance(body, dict):
+        merged.update(body)
+    return merged
 
 
 def detect_source(payload: Dict[str, Any]) -> str:
@@ -41,8 +81,11 @@ def detect_source(payload: Dict[str, Any]) -> str:
             return "sentry"
     if "resourceSpans" in payload or "resource_spans" in payload:
         return "otel"
-    if payload.get("source") in ("sentry", "otel", "native"):
+    if payload.get("source") in ("sentry", "otel", "native", "ios"):
         return payload["source"]
+    # Apple .ips crash report: a "threads" array + "usedImages" image table.
+    if isinstance(payload.get("threads"), list) and "usedImages" in payload:
+        return "ios"
     # OTel exception event shape.
     attrs = payload.get("attributes")
     if isinstance(attrs, (dict, list)) and _otel_attr(attrs, "exception.type"):
@@ -126,6 +169,82 @@ def _sentry_commit(payload: Dict[str, Any]) -> Any:
         if _looks_like_sha(candidate):
             return candidate
     return payload.get("commit") or (payload.get("contexts") or {}).get("commit")
+
+
+# --- Apple .ips crash reports -----------------------------------------------
+
+def _from_ios(payload: Dict[str, Any]) -> ErrorEvent:
+    """Normalize an Apple ``.ips`` crash report body into an ErrorEvent.
+
+    Handles both symbolicated (``symbol``/``sourceFile``/``sourceLine`` present)
+    and unsymbolicated (``imageOffset`` only) frames, and maps each frame's
+    ``imageIndex`` to its binary name via the ``usedImages`` table.
+    """
+    if not isinstance(payload, dict):
+        raise SchemaError("ios payload must be a JSON object")
+
+    exc = payload.get("exception") or {}
+    exc_type = exc.get("type") or "Crash"
+    signal = exc.get("signal")
+    if signal and signal not in str(exc_type):
+        exc_type = f"{exc_type} ({signal})"
+    termination = payload.get("termination") or {}
+    message = (termination.get("reason")
+               or exc.get("type")
+               or "iOS crash")
+
+    images = payload.get("usedImages") or []
+    app_name = payload.get("app_name") or payload.get("procName")
+
+    def image_name(idx: Any) -> str:
+        try:
+            return images[int(idx)].get("name", "?")
+        except (TypeError, ValueError, IndexError, AttributeError):
+            return "?"
+
+    # Pick the triggered thread, else the first.
+    threads = payload.get("threads") or []
+    triggered = next((t for t in threads if isinstance(t, dict)
+                      and t.get("triggered")), None)
+    if triggered is None and threads:
+        triggered = threads[0]
+
+    frames: List[Frame] = []
+    for fr in ((triggered or {}).get("frames") or []):
+        if not isinstance(fr, dict):
+            continue
+        img = image_name(fr.get("imageIndex"))
+        symbol = fr.get("symbol")
+        offset = fr.get("imageOffset")
+        function = symbol or (f"{img}+{offset}" if offset is not None else None)
+        frames.append(Frame(
+            function=function,
+            filename=fr.get("sourceFile"),
+            lineno=_int(fr.get("sourceLine")),
+            module=img,
+            in_app=bool(app_name and img == app_name),
+        ))
+    # Apple frames are innermost-first; schema wants outermost-first.
+    frames.reverse()
+
+    os_version = payload.get("os_version") or payload.get("osVersion")
+    if isinstance(os_version, dict):
+        os_version = os_version.get("train") or os_version.get("build")
+
+    return ErrorEvent(
+        exception_type=str(exc_type),
+        message=str(message),
+        frames=frames,
+        release=(payload.get("app_version") or payload.get("bundleVersion")
+                 or payload.get("appVersion")),
+        language="swift",
+        runtime=str(os_version) if os_version else None,
+        environment="production",
+        server_name=payload.get("modelCode") or payload.get("model"),
+        timestamp=str(payload.get("timestamp")) if payload.get("timestamp") else None,
+        sdk_name="clawdmon-ips",
+        source="ios",
+    )
 
 
 # --- OpenTelemetry ----------------------------------------------------------

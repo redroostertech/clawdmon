@@ -82,7 +82,7 @@ def _build_parser() -> argparse.ArgumentParser:
     d = sub.add_parser("diagnose", help="diagnose a single event (file or '-')")
     d.add_argument("event", help="path to a JSON event, or '-' for stdin")
     d.add_argument("--source", default="auto",
-                   choices=["auto", "native", "sentry", "otel"])
+                   choices=["auto", "native", "sentry", "otel", "ios"])
 
     sub.add_parser("report", help="list known errors and report paths")
     return p
@@ -143,8 +143,16 @@ def _cmd_diagnose(cfg: Config, args) -> int:
     if raw is None:
         return 1
     try:
-        payload = json.loads(raw)
-        event = normalize(payload, source=args.source)
+        if args.source in ("ios", "ips"):
+            # .ips files are a header JSON line followed by a body JSON object,
+            # so they need dedicated splitting rather than a single json.loads.
+            from .ingest import parse_ips_text
+
+            payload = parse_ips_text(raw)
+            event = normalize(payload, source="ios")
+        else:
+            payload = json.loads(raw)
+            event = normalize(payload, source=args.source)
     except (json.JSONDecodeError, SchemaError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
