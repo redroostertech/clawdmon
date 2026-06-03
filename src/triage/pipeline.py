@@ -202,8 +202,12 @@ class _worktree:
 
     def __enter__(self) -> Optional[str]:
         tmp = tempfile.mkdtemp(prefix="triage-wt-")
-        # Delete a stale branch of the same name (idempotent re-runs).
-        _git(self.repo, ["branch", "-D", self.branch])
+        # Idempotent re-runs: delete a stale branch of the same name, but ONLY
+        # within our reserved "triage/fix-" namespace so we can never clobber a
+        # human's branch that happens to collide.
+        if self.branch.startswith("triage/fix-"):
+            _git(self.repo, ["worktree", "prune"])
+            _git(self.repo, ["branch", "-D", self.branch])
         rc, _, err = _git(self.repo, ["worktree", "add", "-b", self.branch, tmp])
         if rc != 0:
             log.error("worktree add failed: %s", err)

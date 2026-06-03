@@ -32,6 +32,9 @@ MAX_BODY_BYTES = 5 * 1024 * 1024  # 5 MiB cap to bound memory per request
 class _Handler(BaseHTTPRequestHandler):
     server_version = "triage/1.0"
     engine: Engine = None  # set on the server instance subclass
+    # Reset slow/idle clients instead of parking a thread on them indefinitely
+    # (mitigates trivial slowloris-style connection exhaustion).
+    timeout = 15
 
     def log_message(self, fmt, *args):  # route through logging, not stderr
         log.info("%s - %s", self.address_string(), fmt % args)
@@ -112,9 +115,10 @@ class _Handler(BaseHTTPRequestHandler):
 
         try:
             result = self.engine.process(event)
-        except Exception as exc:  # never expose a stack trace to clients
+        except Exception:  # never expose internal details to clients
+            # Details (paths, git/gh stderr, config) stay in the server log only.
             log.exception("engine.process failed")
-            self._send(500, {"error": "internal error", "detail": str(exc)})
+            self._send(500, {"error": "internal error"})
             return
 
         self._send(202, {
@@ -137,6 +141,7 @@ def make_server(cfg: Config, engine: Optional[Engine] = None) -> ThreadingHTTPSe
 
     Handler.engine = engine
     httpd = ThreadingHTTPServer((cfg.host, cfg.port), Handler)
+    httpd.daemon_threads = True  # don't let lingering client threads block shutdown
     return httpd
 
 

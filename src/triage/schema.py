@@ -17,6 +17,13 @@ from typing import Any, Dict, List, Optional
 
 SCHEMA_VERSION = "1.0"
 
+# Hard caps applied at parse time so an oversized payload cannot exhaust memory
+# or balloon downstream prompts. Frames keep the outermost head + innermost tail
+# (the crash site is innermost) so the cap never hides the relevant frames.
+MAX_FRAMES = 250
+_FRAME_HEAD = 30
+MAX_BREADCRUMBS = 100
+
 
 class SchemaError(ValueError):
     """Raised when an incoming payload cannot be coerced into an ErrorEvent."""
@@ -159,8 +166,14 @@ class ErrorEvent:
         exc_type = _opt_str(d.get("exception_type")) or _opt_str(d.get("type"))
         if not exc_type:
             raise SchemaError("event requires 'exception_type'")
-        frames = [Frame.from_dict(f) for f in (d.get("frames") or [])]
-        breadcrumbs = [Breadcrumb.from_dict(b) for b in (d.get("breadcrumbs") or [])]
+        raw_frames = d.get("frames") or []
+        if len(raw_frames) > MAX_FRAMES:
+            raw_frames = raw_frames[:_FRAME_HEAD] + raw_frames[-(MAX_FRAMES - _FRAME_HEAD):]
+        frames = [Frame.from_dict(f) for f in raw_frames]
+        raw_crumbs = d.get("breadcrumbs") or []
+        if len(raw_crumbs) > MAX_BREADCRUMBS:
+            raw_crumbs = raw_crumbs[-MAX_BREADCRUMBS:]  # most recent are most useful
+        breadcrumbs = [Breadcrumb.from_dict(b) for b in raw_crumbs]
         tags = d.get("tags") or {}
         if not isinstance(tags, dict):
             raise SchemaError("'tags' must be an object")

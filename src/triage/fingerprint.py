@@ -37,19 +37,36 @@ def normalize_message(message: str) -> str:
 def _frame_signature(event: ErrorEvent) -> List[str]:
     """Signature lines from in-app frames (module/function/file), order-preserving.
 
+    Two stability properties matter:
+
+    * **Host independence.** The same bug on a laptop (``/Users/a/app/x.py``),
+      in CI (``/build/x.py``) and in prod (``/srv/app/x.py``) must collapse to
+      one fingerprint. We key on the dotted module when present, else the file
+      *basename* — never the absolute path prefix, which varies per host.
+    * **Depth independence.** Recursion (``RecursionError``) emits the same frame
+      N times; we run-length collapse consecutive identical frames so depth does
+      not spawn unbounded distinct fingerprints.
+
     File *line numbers* are intentionally excluded: the same bug shifts lines as
-    surrounding code changes, but it is still the same bug. Function + file is
-    stable enough to group, granular enough to separate distinct bugs.
+    surrounding code changes, but it is still the same bug.
     """
-    parts: List[str] = []
     in_app = [f for f in event.frames if f.in_app]
     frames = in_app or event.frames  # fall back to all frames if none marked in-app
+    parts: List[str] = []
     for fr in frames:
-        loc = fr.module or fr.filename or fr.abs_path or "?"
-        # Strip volatile path prefixes so /Users/x/app and /srv/app collapse.
-        loc = re.sub(r"^.*/(site-packages|node_modules|dist|build|src)/", r"\1/", loc)
+        if fr.module:
+            loc = fr.module
+        else:
+            raw = fr.filename or fr.abs_path or "?"
+            # basename only — host-independent.
+            loc = raw.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] or "?"
         parts.append(f"{loc}#{fr.function or '?'}")
-    return parts
+    # Run-length collapse consecutive duplicate frames (recursion).
+    collapsed: List[str] = []
+    for p in parts:
+        if not collapsed or collapsed[-1] != p:
+            collapsed.append(p)
+    return collapsed
 
 
 def fingerprint(event: ErrorEvent) -> str:

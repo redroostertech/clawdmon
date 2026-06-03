@@ -46,10 +46,18 @@ _CONTINUATIONS = [
 
 # Frame extractors reused from ingest-style parsing.
 _PY_FRAME = re.compile(r'File "(?P<file>[^"]+)", line (?P<line>\d+), in (?P<func>.+)')
+# File group is non-greedy and the line/col are anchored to the end of the
+# match, so Windows drive letters (``C:\app\x.js:5:1``) parse correctly instead
+# of the file being truncated at the drive colon.
 _NODE_FRAME = re.compile(
-    r"at (?:(?P<func>[^(]+?) )?\(?(?P<file>[^():\s]+):(?P<line>\d+)(?::\d+)?\)?"
+    r"at (?:(?P<func>.+?) )?\(?(?P<file>.+?):(?P<line>\d+)(?::\d+)?\)?\s*$"
 )
-_EXC_LINE = re.compile(r"^(?P<type>[\w.$]+(?:Error|Exception|Panic)?):\s?(?P<msg>.*)$")
+# The type must start with a letter and end in a real exception-ish suffix, so
+# log noise like a "12:00:00" timestamp is not mistaken for "type: message".
+_EXC_LINE = re.compile(
+    r"^(?P<type>[A-Za-z_][\w.$]*"
+    r"(?:Error|Exception|Warning|Panic|Fault|Interrupt|Exit)):\s?(?P<msg>.*)$"
+)
 
 
 @dataclass
@@ -139,26 +147,54 @@ class LogWatcher:
         self.on_event = on_event
         self.language = language
         self._block: Optional[_Block] = None
+        # Blank lines are buffered, not flushed: a chained Python traceback has
+        # blank lines around "During handling of the above exception". We keep
+        # them only if the block continues, and discard them on a real boundary.
+        self._pending_blanks: List[str] = []
 
     def feed(self, line: str) -> None:
         line = line.rstrip("\n")
-        if self._block is not None:
-            if is_continuation(line):
-                self._block.lines.append(line)
-                return
-            # Block ended; flush before handling the new line.
-            self._flush()
-        if is_trigger(line):
-            self._block = _Block(lines=[line])
+        if self._block is None:
+            if is_trigger(line):
+                self._block = _Block(lines=[line])
+            return
+
+        # A block is open.
+        if line.strip() == "":
+            self._pending_blanks.append(line)
+            # Two consecutive blank lines is a definite boundary.
+            if len(self._pending_blanks) >= 2:
+                self._flush()
+            return
+
+        if is_continuation(line) or is_trigger(line):
+            # A nested "Traceback"/"Caused by"/exception line continues the
+            # same logical error (chained exceptions). Absorb buffered blanks.
+            self._block.lines.extend(self._pending_blanks)
+            self._pending_blanks = []
+            self._block.lines.append(line)
+            return
+
+        # A non-blank, non-continuation line ends the block.
+        self._flush()
 
     def _flush(self) -> None:
+        self._pending_blanks = []
         if self._block is None:
             return
         block, self._block = self._block, None
+        # Drop trailing blank lines that crept in before a boundary.
+        while block.lines and block.lines[-1].strip() == "":
+            block.lines.pop()
         if not block.lines:
             return
         try:
             event = parse_block(block.text(), language=self.language)
+            # Drop junk: a log line that merely contained "ERROR" with no
+            # parseable exception type or frames is not an error event.
+            if not event.frames and event.exception_type == "Error" \
+                    and not event.message.strip():
+                return
             self.on_event(event)
         except Exception:  # never let a parse error kill the watcher
             log.exception("failed to handle error block")

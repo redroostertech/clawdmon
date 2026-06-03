@@ -63,13 +63,18 @@ def gather(
 def _context_for_frame(frame: Frame, repo_path: str, window: int) -> FrameContext:
     # 1) Use SDK-captured context if present.
     if frame.context_line is not None or frame.pre_context or frame.post_context:
-        pre = frame.pre_context or []
+        pre = list(frame.pre_context or [])
         post = frame.post_context or []
+        # If there are more pre-context lines than the file can hold above the
+        # crash line, trim the excess so the rendered line numbers stay aligned
+        # (start_line + crash_offset == lineno) and start_line stays >= 1.
+        if frame.lineno is not None and len(pre) > frame.lineno - 1:
+            pre = pre[len(pre) - (frame.lineno - 1):]
         lines = list(pre)
         crash_offset = len(lines)
         lines.append(frame.context_line or "")
         lines.extend(post)
-        start = (frame.lineno or (len(pre) + 1)) - len(pre)
+        start = (frame.lineno - len(pre)) if frame.lineno is not None else 1
         return FrameContext(
             frame=frame,
             resolved_path=frame.filename or frame.abs_path,

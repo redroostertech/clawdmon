@@ -30,6 +30,9 @@ SYSTEM_PROMPT = (
     "Do not include backticks or commentary outside the JSON."
 )
 
+# Upper bound on frames rendered into the prompt (cost / latency guard).
+MAX_PROMPT_FRAMES = 60
+
 
 @dataclass
 class Diagnosis:
@@ -57,9 +60,22 @@ def build_prompt(event: ErrorEvent, ctx: CodeContext) -> str:
         "",
         "Stack trace (outermost first):",
     ]
-    for fr in event.frames:
+    # Cap frames in the prompt: a malicious/huge trace must not balloon the
+    # prompt (and the LLM bill). Keep the outermost few and the innermost many
+    # (the crash site is innermost/last).
+    frames = event.frames
+    if len(frames) > MAX_PROMPT_FRAMES:
+        head, tail = 10, MAX_PROMPT_FRAMES - 10
+        shown = frames[:head] + frames[-tail:]
+        elided = len(frames) - MAX_PROMPT_FRAMES
+    else:
+        shown = frames
+        elided = 0
+    for i, fr in enumerate(shown):
         flag = "" if fr.in_app else "  [lib]"
         lines.append(f"  {fr.location()} in {fr.function or '?'}{flag}")
+        if elided and i == 9:
+            lines.append(f"  ... ({elided} frames elided) ...")
 
     if event.breadcrumbs:
         lines.append("")
@@ -126,7 +142,7 @@ def diagnose(
     )
 
 
-_FENCE = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
+_FENCE = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.DOTALL)
 
 
 def _parse_json(raw: str) -> Optional[dict]:
@@ -139,7 +155,7 @@ def _parse_json(raw: str) -> Optional[dict]:
         return v if isinstance(v, dict) else None
     except json.JSONDecodeError:
         pass
-    # Fenced code block.
+    # Fenced code block (greedy so nested objects are captured whole).
     m = _FENCE.search(raw)
     if m:
         try:
@@ -147,19 +163,46 @@ def _parse_json(raw: str) -> Optional[dict]:
             return v if isinstance(v, dict) else None
         except json.JSONDecodeError:
             pass
-    # First balanced {...} span.
+    # First balanced {...} span, ignoring braces inside string literals.
+    span = _balanced_object(raw)
+    if span is not None:
+        try:
+            v = json.loads(span)
+            return v if isinstance(v, dict) else None
+        except json.JSONDecodeError:
+            return None
+    return None
+
+
+def _balanced_object(raw: str) -> Optional[str]:
+    """Return the first balanced ``{...}`` span, string- and escape-aware.
+
+    Braces inside JSON string literals (e.g. ``{"k": "a } b"}``) are not counted
+    toward nesting depth, so a value containing a brace no longer truncates the
+    span prematurely.
+    """
     start = raw.find("{")
-    if start >= 0:
-        depth = 0
-        for i in range(start, len(raw)):
-            if raw[i] == "{":
-                depth += 1
-            elif raw[i] == "}":
-                depth -= 1
-                if depth == 0:
-                    try:
-                        v = json.loads(raw[start : i + 1])
-                        return v if isinstance(v, dict) else None
-                    except json.JSONDecodeError:
-                        return None
+    if start < 0:
+        return None
+    depth = 0
+    in_str = False
+    escaped = False
+    for i in range(start, len(raw)):
+        ch = raw[i]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return raw[start : i + 1]
     return None

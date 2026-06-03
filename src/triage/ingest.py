@@ -198,7 +198,10 @@ def _parse_stacktrace_text(text: str) -> List[Frame]:
 
     frames: List[Frame] = []
     py = re.compile(r'File "(?P<file>[^"]+)", line (?P<line>\d+), in (?P<func>.+)')
-    node = re.compile(r"at (?P<func>[^(]+?) \((?P<file>[^:]+):(?P<line>\d+)(?::\d+)?\)")
+    # Non-greedy file + end-anchored line/col so Windows drive letters survive.
+    node = re.compile(
+        r"at (?:(?P<func>.+?) )?\(?(?P<file>.+?):(?P<line>\d+)(?::\d+)?\)?\s*$"
+    )
     for line in text.splitlines():
         line = line.strip()
         m = py.search(line)
@@ -212,10 +215,11 @@ def _parse_stacktrace_text(text: str) -> List[Frame]:
             )
             continue
         m = node.search(line)
-        if m:
+        if m and m.group("file"):
+            func = (m.group("func") or "").strip() or None
             frames.append(
                 Frame(
-                    function=m.group("func").strip(),
+                    function=func,
                     filename=m.group("file"),
                     lineno=int(m.group("line")),
                 )
@@ -233,5 +237,19 @@ def _int(v: Any) -> Any:
 
 
 def _looks_like_sha(s: str) -> bool:
-    s = s.strip()
-    return 7 <= len(s) <= 40 and all(c in "0123456789abcdef" for c in s.lower())
+    """Heuristic: does a release suffix look like a git commit SHA?
+
+    Requires 7-40 hex chars that are *mixed* (at least one digit AND at least
+    one a-f letter). This rejects English words that happen to be hex
+    (``facade``, ``decade``, ``deadbeef`` — all letters) and pure-decimal build
+    numbers (``1234567`` — all digits), both of which produced false-positive
+    "commits" before. Real abbreviated/full SHAs are virtually always mixed.
+    """
+    s = s.strip().lower()
+    if not (7 <= len(s) <= 40):
+        return False
+    if not all(c in "0123456789abcdef" for c in s):
+        return False
+    has_digit = any(c.isdigit() for c in s)
+    has_alpha = any(c in "abcdef" for c in s)
+    return has_digit and has_alpha

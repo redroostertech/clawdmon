@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from typing import Callable, Dict, Optional
 
@@ -24,6 +25,9 @@ class Occurrence:
     first_seen: float = 0.0
     last_seen: float = 0.0
     last_diagnosed: float = 0.0
+    # ``count`` snapshot at the last diagnosis, used to report how many
+    # occurrences have been suppressed *since* then.
+    diagnosed_count: int = 0
     report_path: Optional[str] = None
     ticket: Optional[str] = None
 
@@ -51,6 +55,9 @@ class DedupStore:
 
         self._clock = clock or _time.time
         self._data: Dict[str, Occurrence] = {}
+        # The threaded HTTP server shares one store across request threads;
+        # guard the read-modify-write + save against races and lost updates.
+        self._lock = threading.RLock()
         self._load()
 
     def _load(self) -> None:
@@ -75,14 +82,18 @@ class DedupStore:
                 first_seen=float(d.get("first_seen", 0.0)),
                 last_seen=float(d.get("last_seen", 0.0)),
                 last_diagnosed=float(d.get("last_diagnosed", 0.0)),
+                diagnosed_count=int(d.get("diagnosed_count", 0)),
                 report_path=d.get("report_path"),
                 ticket=d.get("ticket"),
             )
 
     def _save(self) -> None:
+        # Snapshot under the lock-held caller; dict() avoids "changed size
+        # during iteration" if another thread mutates between items.
         payload = {
             "version": 1,
-            "occurrences": {fp: occ.__dict__ for fp, occ in self._data.items()},
+            "occurrences": {fp: dict(occ.__dict__)
+                            for fp, occ in list(self._data.items())},
         }
         d = os.path.dirname(self.path) or "."
         os.makedirs(d, exist_ok=True)
@@ -100,56 +111,63 @@ class DedupStore:
 
     def record(self, fingerprint: str, title: str = "") -> DedupDecision:
         """Record an occurrence and decide whether it warrants diagnosis."""
-        now = self._clock()
-        occ = self._data.get(fingerprint)
-        is_new = occ is None
-        if occ is None:
-            occ = Occurrence(
-                fingerprint=fingerprint, title=title, first_seen=now
+        with self._lock:
+            now = self._clock()
+            occ = self._data.get(fingerprint)
+            is_new = occ is None
+            if occ is None:
+                occ = Occurrence(
+                    fingerprint=fingerprint, title=title, first_seen=now
+                )
+                self._data[fingerprint] = occ
+            occ.count += 1
+            occ.last_seen = now
+            if title and not occ.title:
+                occ.title = title
+
+            if is_new:
+                should = True
+            elif occ.last_diagnosed <= 0:
+                should = True  # never successfully diagnosed yet
+            elif self.cooldown_seconds <= 0:
+                # cooldown <= 0 means "diagnose once, then suppress forever".
+                should = False
+            else:
+                should = (now - occ.last_diagnosed) >= self.cooldown_seconds
+
+            # Occurrences seen since the last diagnosis (this one included).
+            suppressed = 0
+            if not should and occ.last_diagnosed > 0:
+                suppressed = occ.count - occ.diagnosed_count
+            self._save()
+            return DedupDecision(
+                fingerprint=fingerprint,
+                occurrence=occ,
+                is_new=is_new,
+                should_diagnose=should,
+                suppressed=suppressed,
             )
-            self._data[fingerprint] = occ
-        occ.count += 1
-        occ.last_seen = now
-        if title and not occ.title:
-            occ.title = title
-
-        if is_new:
-            should = True
-        elif occ.last_diagnosed <= 0:
-            should = True  # never successfully diagnosed yet
-        else:
-            should = (now - occ.last_diagnosed) >= self.cooldown_seconds
-
-        suppressed = 0
-        if not should and occ.last_diagnosed > 0:
-            # Count occurrences accumulated since last diagnosis (minus this run
-            # of cooldown). Informational only.
-            suppressed = occ.count
-        self._save()
-        return DedupDecision(
-            fingerprint=fingerprint,
-            occurrence=occ,
-            is_new=is_new,
-            should_diagnose=should,
-            suppressed=suppressed,
-        )
 
     def mark_diagnosed(
         self, fingerprint: str, report_path: Optional[str] = None,
         ticket: Optional[str] = None,
     ) -> None:
-        occ = self._data.get(fingerprint)
-        if occ is None:
-            return
-        occ.last_diagnosed = self._clock()
-        if report_path:
-            occ.report_path = report_path
-        if ticket:
-            occ.ticket = ticket
-        self._save()
+        with self._lock:
+            occ = self._data.get(fingerprint)
+            if occ is None:
+                return
+            occ.last_diagnosed = self._clock()
+            occ.diagnosed_count = occ.count
+            if report_path:
+                occ.report_path = report_path
+            if ticket:
+                occ.ticket = ticket
+            self._save()
 
     def get(self, fingerprint: str) -> Optional[Occurrence]:
-        return self._data.get(fingerprint)
+        with self._lock:
+            return self._data.get(fingerprint)
 
     def all(self) -> Dict[str, Occurrence]:
-        return dict(self._data)
+        with self._lock:
+            return dict(self._data)
