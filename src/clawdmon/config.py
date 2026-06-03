@@ -31,11 +31,13 @@ class Config:
     cooldown_seconds: float = 3600.0
 
     # LLM
-    llm_backend: str = "mock"  # mock | openai | anthropic | codex
+    # mock | openai | anthropic | claude_code | codex | cli
+    llm_backend: str = "mock"
     llm_model: str = ""
     llm_base_url: str = ""     # e.g. lana-proxy at http://localhost:5304/v1
     llm_api_key: str = ""
     llm_timeout: float = 60.0
+    llm_cli_command: str = ""  # command template for the `cli` backend
 
     # Server
     host: str = "127.0.0.1"
@@ -56,8 +58,13 @@ class Config:
     def validate(self) -> None:
         if self.tier not in _TIERS:
             raise ValueError(f"tier must be one of {_TIERS}, got {self.tier!r}")
-        if self.llm_backend not in ("mock", "openai", "anthropic", "codex"):
+        if self.llm_backend not in (
+            "mock", "openai", "anthropic", "claude_code", "claude-code",
+            "codex", "cli",
+        ):
             raise ValueError(f"unknown llm_backend {self.llm_backend!r}")
+        if self.llm_backend == "cli" and not self.llm_cli_command:
+            raise ValueError("llm_backend='cli' requires llm_cli_command")
         if not (0 < self.port < 65536):
             raise ValueError(f"port out of range: {self.port}")
         if self.cooldown_seconds < 0:
@@ -96,6 +103,7 @@ def _from_env(env: Dict[str, str]) -> Dict[str, Any]:
         "CLAWDMON_LLM_BASE_URL": "llm_base_url",
         "CLAWDMON_LLM_API_KEY": "llm_api_key",
         "CLAWDMON_LLM_TIMEOUT": ("llm_timeout", float),
+        "CLAWDMON_LLM_CLI_COMMAND": "llm_cli_command",
         "CLAWDMON_HOST": "host",
         "CLAWDMON_PORT": ("port", int),
         "CLAWDMON_REPO_PATH": "repo_path",

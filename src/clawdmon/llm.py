@@ -4,20 +4,27 @@ A backend takes a prompt (system + user) and returns text. The diagnosis engine
 asks for JSON and parses it, so backends only need to return a string.
 
 Backends:
-  - mock    : deterministic, offline. Used in tests and when no LLM is set up.
-  - openai  : OpenAI-compatible /chat/completions (works with lana-proxy).
-  - anthropic: Anthropic Messages API (Claude).
-  - codex   : shells out to the local `codex` CLI in non-interactive mode.
+  - mock        : deterministic, offline. Used in tests / when no LLM is set up.
+  - openai      : OpenAI-compatible /chat/completions (works with lana-proxy).
+  - anthropic   : Anthropic Messages API (Claude).
+  - claude_code : the local Claude Code CLI (`claude -p`, headless).
+  - codex       : the local Codex CLI (`codex exec`, non-interactive).
+  - cli         : any agentic CLI via a configured command template
+                  (e.g. lana-code) — set llm_cli_command.
 
-Only stdlib (urllib) is used for HTTP so clawdmon stays dependency-free.
+The agentic-CLI backends (claude_code / codex / cli) let clawdmon reuse the
+exact coding agents you already run locally to diagnose errors, instead of a
+raw API. Only stdlib (urllib/subprocess) is used so clawdmon stays dep-free.
 """
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
+from typing import List, Optional
+
 import urllib.error
 import urllib.request
-from typing import Optional
 
 from .config import Config
 
@@ -39,8 +46,12 @@ def get_backend(cfg: Config) -> "LLMBackend":
         return OpenAIBackend(cfg)
     if name == "anthropic":
         return AnthropicBackend(cfg)
+    if name in ("claude_code", "claude-code"):
+        return ClaudeCodeBackend(cfg)
     if name == "codex":
         return CodexBackend(cfg)
+    if name == "cli":
+        return CommandBackend(cfg)
     raise LLMError(f"unknown backend {name!r}")
 
 
@@ -135,8 +146,46 @@ class AnthropicBackend(LLMBackend):
             raise LLMError(f"unexpected Anthropic response shape: {exc}") from exc
 
 
+class ClaudeCodeBackend(LLMBackend):
+    """Drive the local Claude Code CLI in headless print mode (`claude -p`).
+
+    The prompt is delivered on stdin (avoids ARG_MAX on large source-context
+    prompts). With ``--output-format json`` Claude Code returns an envelope
+    whose ``result`` field holds the model text; we unwrap it, falling back to
+    raw stdout for older CLIs / plain output.
+    """
+
+    def __init__(self, cfg: Config):
+        self.timeout = cfg.llm_timeout
+        self.model = cfg.llm_model
+
+    def complete(self, system: str, user: str) -> str:
+        prompt = f"{system}\n\n{user}"
+        cmd = ["claude", "-p", "--output-format", "json"]
+        if self.model:
+            cmd += ["--model", self.model]
+        out = _run_cli(cmd, prompt, self.timeout, "claude")
+        return _extract_claude_result(out)
+
+
+def _extract_claude_result(stdout: str) -> str:
+    """Unwrap Claude Code's JSON result envelope; fall back to raw text."""
+    s = (stdout or "").strip()
+    try:
+        data = json.loads(s)
+    except json.JSONDecodeError:
+        return s
+    if isinstance(data, dict) and isinstance(data.get("result"), str):
+        return data["result"]
+    return s
+
+
 class CodexBackend(LLMBackend):
-    """Shell out to the local `codex` CLI (non-interactive)."""
+    """Drive the local Codex CLI non-interactively (`codex exec`).
+
+    The prompt is passed as the positional argument (Codex's documented form);
+    diagnosis prompts are small enough to stay well under ARG_MAX.
+    """
 
     def __init__(self, cfg: Config):
         self.timeout = cfg.llm_timeout
@@ -147,21 +196,62 @@ class CodexBackend(LLMBackend):
         cmd = ["codex", "exec", "--skip-git-repo-check"]
         if self.model:
             cmd += ["-m", self.model]
-        try:
-            proc = subprocess.run(
-                cmd,
-                input=prompt,
-                capture_output=True,
-                text=True,
-                timeout=self.timeout,
-            )
-        except FileNotFoundError as exc:
-            raise LLMError("codex CLI not found on PATH") from exc
-        except subprocess.TimeoutExpired as exc:
-            raise LLMError(f"codex timed out after {self.timeout}s") from exc
-        if proc.returncode != 0:
-            raise LLMError(f"codex exited {proc.returncode}: {proc.stderr.strip()}")
-        return proc.stdout
+        cmd.append(prompt)
+        return _run_cli(cmd, None, self.timeout, "codex")
+
+
+class CommandBackend(LLMBackend):
+    """Generic backend: drive ANY agentic CLI via a configured command template.
+
+    ``llm_cli_command`` is parsed shell-style. If any token contains the
+    ``{prompt}`` placeholder it is substituted with the combined prompt;
+    otherwise the prompt is delivered on stdin. This makes lana-code (or any
+    other local coding agent) usable with zero code changes::
+
+        CLAWDMON_LLM_BACKEND=cli
+        CLAWDMON_LLM_CLI_COMMAND="lana-code --print"          # prompt via stdin
+        CLAWDMON_LLM_CLI_COMMAND="mytool --query {prompt}"    # prompt as arg
+    """
+
+    def __init__(self, cfg: Config):
+        self.timeout = cfg.llm_timeout
+        template = (cfg.llm_cli_command or "").strip()
+        if not template:
+            raise LLMError("cli backend requires llm_cli_command to be set")
+        self.template: List[str] = shlex.split(template)
+        if not self.template:
+            raise LLMError(f"llm_cli_command is empty after parsing: {template!r}")
+
+    def complete(self, system: str, user: str) -> str:
+        prompt = f"{system}\n\n{user}"
+        if any("{prompt}" in tok for tok in self.template):
+            cmd = [tok.replace("{prompt}", prompt) for tok in self.template]
+            stdin_text: Optional[str] = None
+        else:
+            cmd = list(self.template)
+            stdin_text = prompt
+        return _run_cli(cmd, stdin_text, self.timeout, self.template[0])
+
+
+def _run_cli(argv: List[str], stdin_text: Optional[str], timeout: float,
+             name: str) -> str:
+    """Run a CLI backend command, returning stdout or raising LLMError."""
+    try:
+        proc = subprocess.run(
+            argv,
+            input=stdin_text,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except FileNotFoundError as exc:
+        raise LLMError(f"{name} CLI not found on PATH") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise LLMError(f"{name} timed out after {timeout}s") from exc
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()[:500]
+        raise LLMError(f"{name} exited {proc.returncode}: {detail}")
+    return proc.stdout
 
 
 def _http_post_json(url: str, body: dict, headers: dict, timeout: float) -> dict:

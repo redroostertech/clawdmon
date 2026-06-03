@@ -69,15 +69,40 @@ cat event.json | clawdmon diagnose - --source auto
 
 ## LLM backends
 
-`mock` (offline, default — runs with no network/keys), `openai`
-(OpenAI-compatible; works with **lana-proxy**), `anthropic` (Claude), `codex`
-(local `codex` CLI). Configure via env or config file:
+Clawdmon can diagnose with a raw API **or with the agentic coding CLIs you
+already run locally** — so the same agent that fixes your code also triages it.
+
+| Backend | Drives | Notes |
+|---|---|---|
+| `mock` | nothing (offline) | Default. Runs with no network/keys; used in tests. |
+| `openai` | OpenAI-compatible `/chat/completions` | Works with **lana-proxy**. |
+| `anthropic` | Anthropic Messages API | Needs `CLAWDMON_LLM_API_KEY`. |
+| `claude_code` | local **Claude Code** CLI (`claude -p`) | Headless; unwraps the JSON result envelope. |
+| `codex` | local **Codex** CLI (`codex exec`) | Non-interactive. |
+| `cli` | **any** agentic CLI (e.g. `lana-code`) | Set `llm_cli_command`. |
 
 ```bash
+# Use your local Claude Code install to diagnose:
+export CLAWDMON_LLM_BACKEND=claude_code
+export CLAWDMON_LLM_MODEL=claude-sonnet-4-6     # optional
+
+# Or Codex:
+export CLAWDMON_LLM_BACKEND=codex
+
+# Or route through lana-proxy (OpenAI-compatible):
 export CLAWDMON_LLM_BACKEND=openai
-export CLAWDMON_LLM_BASE_URL=http://localhost:5304/v1   # lana-proxy
-export CLAWDMON_LLM_MODEL=claude-sonnet-4-6
+export CLAWDMON_LLM_BASE_URL=http://localhost:5304/v1
+
+# Or ANY other CLI via a command template:
+export CLAWDMON_LLM_BACKEND=cli
+export CLAWDMON_LLM_CLI_COMMAND="lana-code --print"        # prompt via stdin
+# (use a {prompt} placeholder to pass the prompt as an argument instead)
 ```
+
+The `cli`/`claude_code`/`codex` backends deliver the prompt on stdin (or via a
+`{prompt}` placeholder), so large source-context prompts never hit ARG_MAX. The
+diagnosis parser tolerates agent chatter — it extracts the JSON even if the CLI
+wraps it in prose or code fences.
 
 ## Tiers
 

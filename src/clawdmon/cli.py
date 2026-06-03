@@ -65,7 +65,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("-v", "--verbose", action="store_true")
     p.add_argument("--config", help="path to JSON config file")
     p.add_argument("--tier", choices=["free", "pro"])
-    p.add_argument("--llm-backend", choices=["mock", "openai", "anthropic", "codex"])
+    p.add_argument("--llm-backend",
+                   choices=["mock", "openai", "anthropic", "claude_code",
+                            "codex", "cli"])
     p.add_argument("--repo", help="path to the source repo (for context + fixes)")
 
     sub = p.add_subparsers(dest="command")
