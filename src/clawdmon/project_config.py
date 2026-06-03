@@ -14,6 +14,11 @@ from typing import Any, Dict, List, Optional
 
 CONFIG_FILENAME = "clawdmon.json"
 
+# Written when a watch-mode run command can't be inferred. The file stays valid
+# so the user can edit it, but `clawdmon run` refuses to execute the sentinel
+# (it would otherwise silently "succeed" by running a placeholder).
+RUN_COMMAND_UNSET = "<edit clawdmon.json: set run_command>"
+
 # capture modes
 WATCH = "watch"     # wrap a process, parse its logs (nodemon-style)
 SDK = "sdk"         # app embeds a capture SDK; we just run the ingest server

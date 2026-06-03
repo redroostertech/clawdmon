@@ -14,7 +14,7 @@ from typing import Optional
 
 from .config import Config
 from .engine import Engine
-from .project_config import INGEST, SDK, WATCH, ProjectConfig
+from .project_config import INGEST, RUN_COMMAND_UNSET, SDK, WATCH, ProjectConfig
 
 log = logging.getLogger("clawdmon.run")
 
@@ -47,8 +47,10 @@ def run_project(repo: str = ".") -> int:
 def _run_watch(pc: ProjectConfig, eng_cfg: Config) -> int:
     from .watch import run_watch
 
-    if not pc.run_command:
-        print("clawdmon.json has no run_command", file=sys.stderr)
+    if not pc.run_command or pc.run_command == RUN_COMMAND_UNSET:
+        print("clawdmon.json has no run_command — Clawdmon couldn't infer how to "
+              "start this project.\nEdit clawdmon.json and set \"run_command\" to "
+              "the command that launches your app, then re-run.", file=sys.stderr)
         return 2
     try:
         cmd = shlex.split(pc.run_command)

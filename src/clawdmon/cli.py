@@ -208,7 +208,10 @@ def _cmd_init(cfg: Config, args) -> int:
     from .project_init import init_project
 
     repo = args.path
-    result = init_project(repo, cfg, use_ai=not args.no_ai, force=args.force)
+    # args.llm_backend is None unless the user explicitly passed --llm-backend,
+    # so an explicit "mock" is honored rather than auto-upgraded.
+    result = init_project(repo, cfg, use_ai=not args.no_ai, force=args.force,
+                          explicit_backend=getattr(args, "llm_backend", None))
 
     if result.detection is None:
         print(f"No known project type detected in {repo!r}.", file=sys.stderr)

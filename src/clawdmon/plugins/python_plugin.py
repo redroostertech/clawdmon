@@ -1,12 +1,10 @@
 """Python project plugin — watch mode (nodemon-style)."""
 from __future__ import annotations
 
-import json
 import os
-import re
 from typing import Optional
 
-from ..project_config import WATCH, ProjectConfig, ServerConfig
+from ..project_config import RUN_COMMAND_UNSET, WATCH, ProjectConfig, ServerConfig
 from .base import ConfigureResult, Detection, Plugin, ProjectProfile, exists, glob_any
 
 
@@ -17,10 +15,15 @@ class PythonPlugin(Plugin):
     def detect(self, repo: str) -> Optional[Detection]:
         signals = exists(repo, "pyproject.toml", "requirements.txt", "setup.py",
                          "Pipfile", "manage.py", "setup.cfg")
-        has_py = bool(signals) or bool(glob_any(repo, "*.py"))
-        if not has_py:
+        py_files = glob_any(repo, "*.py")
+        if not signals and not py_files:
             return None
-        confidence = 0.9 if signals else 0.5
+        if signals:
+            confidence = 0.9
+        elif len(py_files) >= 3:
+            confidence = 0.7   # several .py files but no manifest
+        else:
+            confidence = 0.5
         return Detection(
             plugin=self.name, language="python", confidence=confidence,
             signals=signals or ["*.py"],
@@ -31,7 +34,7 @@ class PythonPlugin(Plugin):
     def configure(self, repo: str, profile: ProjectProfile,
                   llm_backend: str) -> ConfigureResult:
         run_command = profile.merged_run_command(self._guess_run_command(repo)) \
-            or "python main.py"
+            or RUN_COMMAND_UNSET
         cfg = ProjectConfig(
             name=os.path.basename(os.path.abspath(repo)),
             language="python",
@@ -54,34 +57,18 @@ class PythonPlugin(Plugin):
     def _guess_run_command(self, repo: str) -> Optional[str]:
         if exists(repo, "manage.py"):
             return "python manage.py runserver"
-        # pyproject [project.scripts] -> first script
-        py = os.path.join(repo, "pyproject.toml")
-        if os.path.isfile(py):
-            script = self._first_pyproject_script(py)
-            if script:
-                return script
+        # Prefer a concrete entry file — directly runnable on a fresh checkout.
+        # (We intentionally do NOT use [project.scripts] console-script names:
+        # those require the package to be installed, so `python <name>` fails.)
         for cand in ("app.py", "main.py", "run.py", "server.py", "wsgi.py",
                      "asgi.py", "__main__.py"):
             if exists(repo, cand):
                 return f"python {cand}"
-        # package with __main__.py
+        # A package with a __main__.py is runnable via `python -m <pkg>`.
         for d in self._top_dirs(repo):
             if os.path.isfile(os.path.join(repo, d, "__main__.py")):
                 return f"python -m {d}"
         return None
-
-    def _first_pyproject_script(self, path: str) -> Optional[str]:
-        try:
-            with open(path, "r", encoding="utf-8") as fh:
-                text = fh.read()
-        except OSError:
-            return None
-        # Avoid a TOML dep; scan the [project.scripts] table textually.
-        m = re.search(r"\[project\.scripts\]\s*(.*?)(?:\n\[|\Z)", text, re.DOTALL)
-        if not m:
-            return None
-        first = re.search(r'^\s*([A-Za-z0-9_\-]+)\s*=', m.group(1), re.MULTILINE)
-        return first.group(1) if first else None
 
     def _guess_framework(self, repo: str) -> Optional[str]:
         if exists(repo, "manage.py"):

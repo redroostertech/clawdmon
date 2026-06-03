@@ -36,15 +36,17 @@ class IOSPlugin(Plugin):
         return Detection(
             plugin=self.name, language="swift", confidence=0.95,
             signals=signals,
-            hints={"build_system": self._build_system(repo, bool(project_yml),
-                                                       bool(pkg_swift), xcodeproj)},
+            hints={"build_system": self._build_system(
+                repo, bool(project_yml), bool(pkg_swift),
+                xcodeproj or xcworkspace)},
         )
 
     def configure(self, repo: str, profile: ProjectProfile,
                   llm_backend: str) -> ConfigureResult:
         build_system = self._build_system(
             repo, exists(repo, "project.yml"), exists(repo, "Package.swift"),
-            glob_any(repo, "*.xcodeproj", max_depth=2))
+            glob_any(repo, "*.xcodeproj", max_depth=2)
+            or glob_any(repo, "*.xcworkspace", max_depth=2))
         cfg = ProjectConfig(
             name=os.path.basename(os.path.abspath(repo)),
             language="swift",

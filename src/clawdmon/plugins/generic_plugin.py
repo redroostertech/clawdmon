@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from typing import Optional, Tuple
 
-from ..project_config import WATCH, ProjectConfig, ServerConfig
+from ..project_config import RUN_COMMAND_UNSET, WATCH, ProjectConfig, ServerConfig
 from .base import ConfigureResult, Detection, Plugin, ProjectProfile, exists
 
 # (signal file, language, run command)
@@ -47,17 +47,18 @@ class GenericProcessPlugin(Plugin):
                  "lines from its output."]
         manual: list = []
         if not run_command:
-            manual.append("Set \"run_command\" in clawdmon.json — the command "
-                          "that starts your app (couldn't infer it).")
+            manual.append("Couldn't infer how to start this project. Set "
+                          "\"run_command\" in clawdmon.json to your launch "
+                          "command, then `clawdmon run`.")
         cfg = ProjectConfig(
             name=os.path.basename(os.path.abspath(repo)),
             language=lang or "unknown",
             framework=profile.framework,
             plugin=self.name,
             capture_mode=WATCH,
-            # Placeholder keeps the file valid even when we couldn't infer it;
-            # validate() still passes and the manual step tells the user to fix it.
-            run_command=run_command or "echo set-run_command-in-clawdmon.json",
+            # Sentinel keeps the file valid for editing; `clawdmon run` refuses
+            # to execute it (so it can't silently "succeed" running a no-op).
+            run_command=run_command or RUN_COMMAND_UNSET,
             server=ServerConfig(),
             llm_backend=llm_backend,
             repo_path=".",

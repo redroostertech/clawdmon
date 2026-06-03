@@ -27,13 +27,16 @@ class InitResult:
     resolved_backend: str = "mock"
 
 
-def resolve_backend(cfg: Config) -> str:
+def resolve_backend(cfg: Config, explicit: Optional[str] = None) -> str:
     """Pick the diagnosis backend for the project.
 
-    Honor an explicit non-default choice; otherwise prefer a local agentic CLI
-    (Claude Code, then Codex) so init is genuinely hands-free, falling back to
-    the offline mock when neither is installed.
+    If the user explicitly chose a backend (``explicit``, incl. "mock"), honor
+    it. Otherwise prefer a local agentic CLI (Claude Code, then Codex) so init
+    is genuinely hands-free, falling back to the offline mock when neither is
+    installed. A non-default value already on ``cfg`` is also treated as chosen.
     """
+    if explicit:
+        return explicit
     if cfg.llm_backend and cfg.llm_backend != "mock":
         return cfg.llm_backend
     if shutil.which("claude"):
@@ -44,8 +47,9 @@ def resolve_backend(cfg: Config) -> str:
 
 
 def init_project(repo: str, cfg: Config, use_ai: bool = True,
-                 force: bool = False, write: bool = True) -> InitResult:
-    backend = resolve_backend(cfg)
+                 force: bool = False, write: bool = True,
+                 explicit_backend: Optional[str] = None) -> InitResult:
+    backend = resolve_backend(cfg, explicit=explicit_backend)
 
     detection = best_detection(repo)
     if detection is None:

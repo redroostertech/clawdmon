@@ -8,7 +8,7 @@ from clawdmon.detect import best_detection, detect_all
 from clawdmon.plugins import get_plugin
 from clawdmon.plugins.base import ProjectProfile
 from clawdmon.profile import profile_project
-from clawdmon.project_config import SDK, WATCH, ProjectConfig
+from clawdmon.project_config import RUN_COMMAND_UNSET, SDK, WATCH, ProjectConfig
 from clawdmon.project_init import init_project, resolve_backend
 from clawdmon.project_run import run_project
 
@@ -161,6 +161,51 @@ def test_init_no_project(tmp_path):
 def test_resolve_backend_honors_explicit_choice():
     assert resolve_backend(Config(llm_backend="openai")) == "openai"
     assert resolve_backend(Config(llm_backend="codex")) == "codex"
+
+
+def test_resolve_backend_explicit_mock_honored():
+    # Explicit "mock" must not be auto-upgraded to a live CLI backend.
+    assert resolve_backend(Config(llm_backend="mock"), explicit="mock") == "mock"
+
+
+# --- review-fix regressions ---
+
+def test_node_prefers_dev_for_local(tmp_path):
+    (tmp_path / "package.json").write_text(json.dumps(
+        {"name": "d", "scripts": {"start": "node .", "dev": "vite"}}))
+    d = best_detection(str(tmp_path))
+    assert d.hints["run_command"] == "npm run dev"
+
+
+def test_bare_package_json_lower_confidence(tmp_path):
+    # Frontend-tooling package.json (no scripts/main/deps) shouldn't dominate.
+    (tmp_path / "package.json").write_text(json.dumps({"name": "tooling"}))
+    for i in range(4):
+        (tmp_path / f"mod{i}.py").write_text("x = 1\n")
+    dets = {d.plugin: d.confidence for d in detect_all(str(tmp_path))}
+    assert dets["python"] >= dets["node"]  # python (0.7) >= bare node (0.6)
+
+
+def test_python_no_entry_file_uses_sentinel(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("[project]\nname='x'\n")
+    res = get_plugin("python").configure(str(tmp_path), ProjectProfile(), "mock")
+    assert res.config.run_command == RUN_COMMAND_UNSET
+
+
+def test_generic_unset_run_command_is_sentinel(tmp_path):
+    (tmp_path / "Makefile").write_text("run:\n\techo hi\n")
+    res = get_plugin("generic-process").configure(
+        str(tmp_path), ProjectProfile(), "mock")
+    assert res.config.run_command == RUN_COMMAND_UNSET
+    assert res.manual_steps
+
+
+def test_run_refuses_unset_run_command(tmp_path):
+    pc = ProjectConfig(name="x", language="x", plugin="generic-process",
+                       capture_mode=WATCH, run_command=RUN_COMMAND_UNSET)
+    pc.save(str(tmp_path))
+    rc = run_project(str(tmp_path))
+    assert rc == 2  # refused, not executed
 
 
 # --- run (hands-free watch) ---

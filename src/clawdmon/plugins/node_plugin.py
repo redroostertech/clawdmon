@@ -17,8 +17,16 @@ class NodePlugin(Plugin):
         if not exists(repo, "package.json"):
             return None
         pkg = self._read_pkg(repo)
+        # High confidence only when it looks like a runnable Node app; a bare
+        # package.json (e.g. frontend tooling in a Python repo) scores lower so
+        # a dedicated language plugin can win.
+        looks_runnable = bool(
+            (isinstance(pkg.get("scripts"), dict)
+             and ({"start", "dev"} & set(pkg["scripts"])))
+            or pkg.get("main") or pkg.get("dependencies"))
         return Detection(
-            plugin=self.name, language="javascript", confidence=0.9,
+            plugin=self.name, language="javascript",
+            confidence=0.9 if looks_runnable else 0.6,
             signals=["package.json"],
             hints={"run_command": self._guess_run_command(repo, pkg),
                    "framework": self._guess_framework(pkg)},
@@ -61,10 +69,12 @@ class NodePlugin(Plugin):
     def _guess_run_command(self, repo: str, pkg: dict) -> Optional[str]:
         scripts = pkg.get("scripts") or {}
         if isinstance(scripts, dict):
-            if "start" in scripts:
-                return "npm start"
+            # Prefer the dev script for local runs — `npm start` often expects a
+            # prior production build (Next/Vite/Nuxt).
             if "dev" in scripts:
                 return "npm run dev"
+            if "start" in scripts:
+                return "npm start"
         main = pkg.get("main")
         if isinstance(main, str) and main:
             return f"node {main}"
