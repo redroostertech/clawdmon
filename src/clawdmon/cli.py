@@ -54,6 +54,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         return _cmd_diagnose(cfg, args)
     if args.command == "report":
         return _cmd_report(cfg)
+    if args.command == "init":
+        return _cmd_init(cfg, args)
+    if args.command == "run":
+        return _cmd_run(args)
 
     parser.print_help()
     return 1
@@ -85,6 +89,20 @@ def _build_parser() -> argparse.ArgumentParser:
                    choices=["auto", "native", "sentry", "otel", "ios"])
 
     sub.add_parser("report", help="list known errors and report paths")
+
+    i = sub.add_parser("init",
+                       help="detect this project and write clawdmon.json")
+    i.add_argument("path", nargs="?", default=".",
+                   help="project path (default: current dir)")
+    i.add_argument("--no-ai", action="store_true",
+                   help="skip the AI profiling pass (deterministic only)")
+    i.add_argument("--force", action="store_true",
+                   help="overwrite an existing clawdmon.json")
+
+    r = sub.add_parser("run",
+                       help="hands-free: capture this project per clawdmon.json")
+    r.add_argument("path", nargs="?", default=".",
+                   help="project path (default: current dir)")
     return p
 
 
@@ -184,6 +202,54 @@ def _cmd_report(cfg: Config) -> int:
         if o.report_path:
             print(f"        -> {o.report_path}")
     return 0
+
+
+def _cmd_init(cfg: Config, args) -> int:
+    from .project_init import init_project
+
+    repo = args.path
+    result = init_project(repo, cfg, use_ai=not args.no_ai, force=args.force)
+
+    if result.detection is None:
+        print(f"No known project type detected in {repo!r}.", file=sys.stderr)
+        print("Add a clawdmon.json manually, or set a run_command and re-run.",
+              file=sys.stderr)
+        return 1
+
+    d = result.detection
+    print(f"Detected: {d.plugin} ({d.language}, confidence {d.confidence:.0%}) "
+          f"via {', '.join(d.signals[:3])}")
+    print(f"Diagnosis backend: {result.resolved_backend}")
+
+    if result.skipped_existing:
+        print("clawdmon.json already exists — re-run with --force to overwrite.",
+              file=sys.stderr)
+        return 0
+
+    cr = result.configure
+    for a in cr.actions:
+        print(f"  • {a}")
+    print(f"\nWrote {result.wrote_path}")
+    if cr.manual_steps:
+        print("\nNext steps:")
+        for step in cr.manual_steps:
+            print(f"  {step}")
+    else:
+        print(f"\nRun it hands-free:  clawdmon run {repo if repo != '.' else ''}".rstrip())
+    return 0
+
+
+def _cmd_run(args) -> int:
+    from .project_run import run_project
+
+    try:
+        return run_project(args.path)
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except ValueError as exc:
+        print(f"error: invalid clawdmon.json: {exc}", file=sys.stderr)
+        return 1
 
 
 def _read_file(path: str) -> Optional[str]:

@@ -34,7 +34,29 @@ pip install -e .            # installs the `clawdmon` CLI
 # or run without installing:  PYTHONPATH=src python3 -m clawdmon ...
 ```
 
-## Quickstart
+## Hands-free (zero-config) — `init` + `run`
+
+Like nodemon, but it configures itself. From inside any project:
+
+```bash
+clawdmon init        # detects the project, reasons about it, writes clawdmon.json
+clawdmon run         # captures errors hands-free per that config
+```
+
+`init` runs **deterministic detection** (manifest files → language/framework/run
+command) and then an **AI profiling pass** using your local Claude Code or Codex
+CLI to confirm the entry point and capture mode. It picks one of:
+
+- **watch** — Python / Node / Go / Rust / … : wraps your run command and tails
+  its output (zero code changes). `clawdmon run` just works.
+- **sdk** — iOS / Android / compiled apps that can't be wrapped: prints exact
+  steps to embed the capture SDK (e.g. ClawdmonKit), and `clawdmon run` starts
+  the ingest server.
+
+It's plugin-based (`python`, `node`, `generic-process`, `ios`), so special-case
+platforms are handled as plugins rather than bolted on.
+
+## Quickstart (manual)
 
 **1. Wrap a process (no SDK needed)** — like nodemon, you still see your logs:
 
