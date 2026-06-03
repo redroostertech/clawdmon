@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "triage"
+version = "1.0.0"
+description = "AI-native debugging: watch logs, capture errors, diagnose with an LLM, and auto-fix via PR."
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Red Rooster Tec" }]
+keywords = ["debugging", "observability", "errors", "llm", "ai", "sentry", "opentelemetry"]
+dependencies = []  # stdlib-only by design
+
+[project.scripts]
+triage = "triage.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-dir]
+"" = "src"
