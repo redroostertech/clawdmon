@@ -38,8 +38,9 @@ catch { Clawdmon.capture(error) }
 Clawdmon.addBreadcrumb("tapped Sync", category: "ui")
 ```
 
-What it captures: uncaught `NSException`s, fatal signals (best effort — see
-caveat), and anything you pass to `Clawdmon.capture(_:)`. Crash-time events are
+What it captures: uncaught `NSException`s and anything you pass to
+`Clawdmon.capture(_:)` (both reliable). Fatal signals (SIGSEGV/SIGABRT/…) are
+**opt-in** via `captureSignals: true` — see the caveat. Crash-time events are
 written to disk and **flushed to the server on the next launch** (a crashing
 process can't finish a network call), so you don't lose device crashes.
 
@@ -73,9 +74,14 @@ CLAWDMON_HOST=0.0.0.0 clawdmon serve --port 5305 --llm-backend claude_code
 > diagnosis, ship debug builds (symbols present) or symbolicate before ingest.
 > Server-side dSYM symbolication is on the roadmap.
 
-> **Fatal-signal caveat:** signal handlers run in a restricted context, so
-> native memory crashes (SIGSEGV/SIGBUS) are best effort. Managed `NSException`s
-> and `Clawdmon.capture(_:)` are reliable.
+> **Fatal-signal caveat:** signal handlers run in a restricted,
+> non-async-signal-safe context, so signal capture is **off by default**. Enable
+> it with `Clawdmon.start(..., captureSignals: true)`. When on, the handler does
+> only an async-signal-safe `write(2)` of the signal number to a marker file and
+> re-raises (so the OS still writes its native `.ips`); the marker becomes an
+> event on the next launch. Native frames for signal crashes come from that OS
+> `.ips` (ingest it with `--source ios`). Managed `NSException`s and
+> `Clawdmon.capture(_:)` remain the reliable, full-fidelity paths.
 
 ## 2. Ingest an `.ips` crash report (no SDK)
 

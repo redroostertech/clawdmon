@@ -236,18 +236,22 @@ class CommandBackend(LLMBackend):
 def _run_cli(argv: List[str], stdin_text: Optional[str], timeout: float,
              name: str) -> str:
     """Run a CLI backend command, returning stdout or raising LLMError."""
+    kwargs: dict = dict(capture_output=True, text=True, timeout=timeout)
+    if stdin_text is not None:
+        kwargs["input"] = stdin_text
+    else:
+        # Never inherit the parent's stdin — a CLI that blocks on stdin would
+        # otherwise hang until the timeout (or steal terminal input).
+        kwargs["stdin"] = subprocess.DEVNULL
     try:
-        proc = subprocess.run(
-            argv,
-            input=stdin_text,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+        proc = subprocess.run(argv, **kwargs)
     except FileNotFoundError as exc:
         raise LLMError(f"{name} CLI not found on PATH") from exc
     except subprocess.TimeoutExpired as exc:
         raise LLMError(f"{name} timed out after {timeout}s") from exc
+    except OSError as exc:
+        # e.g. E2BIG (argument list too long) from a very large prompt.
+        raise LLMError(f"{name} could not be executed: {exc}") from exc
     if proc.returncode != 0:
         detail = (proc.stderr or proc.stdout or "").strip()[:500]
         raise LLMError(f"{name} exited {proc.returncode}: {detail}")

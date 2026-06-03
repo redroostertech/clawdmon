@@ -3,6 +3,11 @@ import Foundation
 import UIKit
 #endif
 
+/// File descriptor used by the C signal handler. A `@convention(c)` signal
+/// handler cannot capture context, so it reaches the open marker fd through
+/// this file-scope global. Only async-signal-safe calls touch it.
+private var _clawdmonSignalFD: Int32 = -1
+
 /// Clawdmon Apple SDK — drop-in error & crash capture for iOS / iPadOS / macOS.
 ///
 /// Two lines to instrument an app (e.g. in `App.init()` or `application(_:didFinishLaunching...)`):
@@ -66,12 +71,20 @@ public final class Clawdmon {
     // MARK: - Public API
 
     /// Configure Clawdmon and install crash handlers. Safe to call once at launch.
+    /// - Parameter captureSignals: install fatal-signal handlers (SIGSEGV/…).
+    ///   Off by default: signal handlers run in a restricted, not
+    ///   async-signal-safe context. When on, the handler does only an
+    ///   async-signal-safe `write(2)` of the signal number to a marker file,
+    ///   which is converted into an event on the next launch (native frames
+    ///   still come from the OS `.ips` report). Managed `NSException`s and
+    ///   `capture(_:)` are always reliable.
     @discardableResult
     public static func start(dsn: String,
                              release: String? = nil,
                              environment: String = "production",
                              commit: String? = nil,
-                             installHandlers: Bool = true) -> Clawdmon? {
+                             installHandlers: Bool = true,
+                             captureSignals: Bool = false) -> Clawdmon? {
         guard var comps = URLComponents(string: dsn) else {
             NSLog("[Clawdmon] invalid dsn: \(dsn)")
             return nil
@@ -80,14 +93,20 @@ public final class Clawdmon {
         if comps.path.isEmpty || comps.path == "/" {
             comps.path = "/events"
         }
-        comps.queryItems = [URLQueryItem(name: "source", value: "native")]
+        // Append source=native without clobbering any query the caller passed.
+        var items = comps.queryItems ?? []
+        if !items.contains(where: { $0.name == "source" }) {
+            items.append(URLQueryItem(name: "source", value: "native"))
+        }
+        comps.queryItems = items
         guard let url = comps.url else { return nil }
 
         let client = Clawdmon(endpoint: url, release: release, commit: commit,
                               environment: environment)
         shared = client
-        client.flushQueue()                 // send anything from a previous crash
-        if installHandlers { client.installHandlers() }
+        client.recoverPreviousSignalCrash()  // turn a crash marker into an event
+        client.flushQueue()                  // send anything from a previous crash
+        if installHandlers { client.installHandlers(captureSignals: captureSignals) }
         client.addBreadcrumb("Clawdmon started", category: "lifecycle")
         return client
     }
@@ -145,15 +164,32 @@ public final class Clawdmon {
 
     // MARK: - Crash handlers
 
-    func installHandlers() {
+    private var signalMarkerPath: URL {
+        queueDir.appendingPathComponent("last-signal.marker")
+    }
+
+    func installHandlers(captureSignals: Bool) {
+        // NSException handlers run in a normal-ish context; building/persisting
+        // an event here is acceptable (the process is ending, not signal-trapped).
         NSSetUncaughtExceptionHandler { exception in
             Clawdmon.shared?.handleException(exception)
         }
+        guard captureSignals else { return }
+        // Open the marker fd up front; the signal handler must NOT call open().
+        _clawdmonSignalFD = open(signalMarkerPath.path,
+                                 O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+        guard _clawdmonSignalFD >= 0 else { return }
         for sig in [SIGABRT, SIGILL, SIGSEGV, SIGFPE, SIGBUS, SIGTRAP] {
             signal(sig) { signo in
-                Clawdmon.shared?.handleSignal(signo)
-                // Restore default handler and re-raise so the OS still produces
-                // its own crash report and the process terminates normally.
+                // ASYNC-SIGNAL-SAFE ONLY: write the signal number, then re-raise
+                // so the OS still produces its native .ips crash report.
+                if _clawdmonSignalFD >= 0 {
+                    var n = signo
+                    _ = withUnsafeBytes(of: &n) {
+                        write(_clawdmonSignalFD, $0.baseAddress, $0.count)
+                    }
+                    fsync(_clawdmonSignalFD)
+                }
                 signal(signo, SIG_DFL)
                 raise(signo)
             }
@@ -161,20 +197,25 @@ public final class Clawdmon {
     }
 
     private func handleException(_ exception: NSException) {
-        let symbols = exception.callStackSymbols
-        let name = exception.name.rawValue
-        let event = makeEvent(type: name,
-                              message: exception.reason ?? name,
-                              symbols: symbols)
+        let event = makeEvent(type: exception.name.rawValue,
+                              message: exception.reason ?? exception.name.rawValue,
+                              symbols: exception.callStackSymbols)
         persist(event)            // dying process: persist, flush next launch
     }
 
-    private func handleSignal(_ signo: Int32) {
-        // NOTE: signal handlers run in a restricted context; this is best
-        // effort. We avoid network here and only persist a minimal event.
-        let event = makeEvent(type: "Signal",
-                              message: "Fatal signal \(signo) (\(Self.signalName(signo)))",
-                              symbols: Thread.callStackSymbols)
+    /// If a previous run left a signal marker, turn it into an event to flush.
+    private func recoverPreviousSignalCrash() {
+        let path = signalMarkerPath
+        guard let data = try? Data(contentsOf: path) else { return }
+        defer { try? FileManager.default.removeItem(at: path) }
+        guard data.count >= MemoryLayout<Int32>.size else { return }
+        let signo = data.withUnsafeBytes { $0.load(as: Int32.self) }
+        let event = makeEvent(
+            type: "Signal",
+            message: "App terminated by fatal signal \(signo) "
+                + "(\(Self.signalName(signo))) on a previous launch. "
+                + "See the OS .ips crash report for native frames.",
+            symbols: [])
         persist(event)
     }
 

@@ -193,24 +193,36 @@ def _from_ios(payload: Dict[str, Any]) -> ErrorEvent:
                or exc.get("type")
                or "iOS crash")
 
-    images = payload.get("usedImages") or []
+    images = payload.get("usedImages")
+    if not isinstance(images, list):
+        images = []
     app_name = payload.get("app_name") or payload.get("procName")
 
     def image_name(idx: Any) -> str:
         try:
-            return images[int(idx)].get("name", "?")
-        except (TypeError, ValueError, IndexError, AttributeError):
+            i = int(idx)
+        except (TypeError, ValueError):
             return "?"
+        if i < 0 or i >= len(images):     # reject negative (no Python wrap-around)
+            return "?"
+        img = images[i]
+        return img.get("name", "?") if isinstance(img, dict) else "?"
 
-    # Pick the triggered thread, else the first.
-    threads = payload.get("threads") or []
+    # Pick the triggered thread, else the first dict thread. Tolerate a
+    # malformed "threads" container without crashing ingestion.
+    threads = payload.get("threads")
+    if not isinstance(threads, list):
+        threads = []
     triggered = next((t for t in threads if isinstance(t, dict)
                       and t.get("triggered")), None)
-    if triggered is None and threads:
-        triggered = threads[0]
+    if triggered is None:
+        triggered = next((t for t in threads if isinstance(t, dict)), None)
 
+    frames_raw = (triggered or {}).get("frames")
+    if not isinstance(frames_raw, list):
+        frames_raw = []
     frames: List[Frame] = []
-    for fr in ((triggered or {}).get("frames") or []):
+    for fr in frames_raw:
         if not isinstance(fr, dict):
             continue
         img = image_name(fr.get("imageIndex"))

@@ -74,6 +74,39 @@ def test_ios_crash_flows_through_engine(tmp_path):
     assert "EXC_BAD_INSTRUCTION" in result.title
 
 
+def test_ios_malformed_threads_does_not_crash():
+    # A bad "threads" shape must degrade, not raise (would crash ingestion).
+    for bad in ({"bad": "shape"}, ["oops"], 42, None):
+        payload = {"exception": {"type": "EXC_CRASH"}, "usedImages": [],
+                   "threads": bad}
+        ev = normalize(payload, source="ios")  # must not raise
+        assert ev.exception_type == "EXC_CRASH"
+        assert ev.frames == []
+
+
+def test_ios_negative_image_index_not_wrapped():
+    payload = {
+        "exception": {"type": "EXC_CRASH"},
+        "usedImages": [{"name": "ADIO"}, {"name": "UIKitCore"}],
+        "threads": [{"triggered": True,
+                     "frames": [{"imageIndex": -1, "imageOffset": 1}]}],
+    }
+    ev = normalize(payload, source="ios")
+    # -1 must NOT resolve to usedImages[-1] ("UIKitCore"); it's unknown.
+    assert ev.frames[0].module == "?"
+
+
+def test_ios_out_of_range_image_index():
+    payload = {
+        "exception": {"type": "EXC_CRASH"},
+        "usedImages": [{"name": "ADIO"}],
+        "threads": [{"triggered": True,
+                     "frames": [{"imageIndex": 99, "imageOffset": 1}]}],
+    }
+    ev = normalize(payload, source="ios")
+    assert ev.frames[0].module == "?"
+
+
 def test_apple_sdk_native_payload_is_accepted():
     # The shape ClawdmonKit POSTs (source=native with schema field names).
     payload = {
