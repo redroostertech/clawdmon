@@ -95,9 +95,13 @@ Clawdmon parses the `.ips` (header line + JSON body), maps each frame's
 `imageIndex` to its binary, marks app frames `in_app`, and produces the same
 diagnosed markdown report as any other source.
 
-## Build & test the package
+## The package
+
+ClawdmonKit lives in its own repo: **https://github.com/redroostertech/ClawdmonKit**
+(SPM: `.package(url: "...ClawdmonKit.git", from: "1.0.0")`). To hack on it:
 
 ```bash
-cd sdks/swift/ClawdmonKit
+git clone https://github.com/redroostertech/ClawdmonKit.git
+cd ClawdmonKit
 swift build && swift test     # builds for macOS; the iOS slice compiles in Xcode
 ```
