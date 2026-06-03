@@ -27,6 +27,36 @@ _NOISE = [
 ]
 
 
+# Project-root markers: everything up to and including the last one is a
+# host-specific prefix; the path after it is the stable, project-relative path.
+_ROOT_MARKERS = ("site-packages/", "node_modules/", "dist/", "build/",
+                 "src/", "lib/", "app/")
+
+
+def _normalize_path(raw: str) -> str:
+    """Reduce a file path to a stable, host-independent signature segment.
+
+    Keeps the path *after* the last project-root marker (so ``pkg_a/utils.py``
+    and ``pkg_b/utils.py`` stay distinct), and falls back to the basename when
+    no marker is present (so ``/Users/a/app/foo.py`` and ``/srv/app/foo.py``
+    still collapse to one fingerprint).
+    """
+    p = raw.replace("\\", "/").rstrip("/")
+    low = p.lower()
+    best = None
+    for m in _ROOT_MARKERS:
+        idx = low.rfind("/" + m)
+        if idx != -1:
+            end = idx + 1 + len(m)  # position just past "marker/"
+            if best is None or end > best:
+                best = end
+    if best is not None:
+        tail = p[best:]
+        if tail:
+            return tail
+    return p.rsplit("/", 1)[-1] or "?"
+
+
 def normalize_message(message: str) -> str:
     msg = message or ""
     for pat, repl in _NOISE:
@@ -55,11 +85,9 @@ def _frame_signature(event: ErrorEvent) -> List[str]:
     parts: List[str] = []
     for fr in frames:
         if fr.module:
-            loc = fr.module
+            loc = fr.module  # dotted module is host-independent and precise
         else:
-            raw = fr.filename or fr.abs_path or "?"
-            # basename only — host-independent.
-            loc = raw.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] or "?"
+            loc = _normalize_path(fr.filename or fr.abs_path or "?")
         parts.append(f"{loc}#{fr.function or '?'}")
     # Run-length collapse consecutive duplicate frames (recursion).
     collapsed: List[str] = []

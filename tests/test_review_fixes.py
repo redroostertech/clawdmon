@@ -85,6 +85,31 @@ def test_plain_error_log_line_is_not_an_event():
     assert events == []  # no frames, no real exception -> junk, dropped
 
 
+def test_unrelated_back_to_back_traces_split_into_two():
+    # No bridge line between them -> two separate errors, not merged.
+    back_to_back = (
+        'Traceback (most recent call last):\n'
+        '  File "/app/a.py", line 1, in f\n'
+        "KeyError: 'x'\n"
+        'Traceback (most recent call last):\n'
+        '  File "/app/b.py", line 2, in g\n'
+        "ValueError: y"
+    )
+    events = []
+    w = LogWatcher(events.append)
+    for line in back_to_back.splitlines():
+        w.feed(line)
+    w.close()
+    assert len(events) == 2
+    assert {e.exception_type for e in events} == {"KeyError", "ValueError"}
+
+
+def test_distinct_same_basename_files_do_not_collide():
+    a = _ev([Frame(function="run", filename="/x/src/pkg_a/utils.py", in_app=True)])
+    b = _ev([Frame(function="run", filename="/y/src/pkg_b/utils.py", in_app=True)])
+    assert fingerprint(a) != fingerprint(b)
+
+
 def test_two_blank_lines_close_block():
     events = []
     w = LogWatcher(events.append)

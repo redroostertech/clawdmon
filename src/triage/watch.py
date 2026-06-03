@@ -44,6 +44,10 @@ _CONTINUATIONS = [
     re.compile(r"^\s*\.\.\."),                                # truncation marker
 ]
 
+# Lines bridging two tracebacks of one chained exception (Python). Their
+# presence means a following "Traceback" trigger continues the same error.
+_CHAIN_BRIDGE = re.compile(r"^\s*(Caused by|During handling|The above)", re.I)
+
 # Frame extractors reused from ingest-style parsing.
 _PY_FRAME = re.compile(r'File "(?P<file>[^"]+)", line (?P<line>\d+), in (?P<func>.+)')
 # File group is non-greedy and the line/col are anchored to the end of the
@@ -151,12 +155,17 @@ class LogWatcher:
         # blank lines around "During handling of the above exception". We keep
         # them only if the block continues, and discard them on a real boundary.
         self._pending_blanks: List[str] = []
+        # Set when a chain-bridge line is seen, so the *next* "Traceback" trigger
+        # is recognised as a continuation of the same logical error rather than
+        # a new, unrelated one.
+        self._chain_pending = False
 
     def feed(self, line: str) -> None:
         line = line.rstrip("\n")
         if self._block is None:
             if is_trigger(line):
                 self._block = _Block(lines=[line])
+                self._chain_pending = False
             return
 
         # A block is open.
@@ -167,12 +176,27 @@ class LogWatcher:
                 self._flush()
             return
 
-        if is_continuation(line) or is_trigger(line):
-            # A nested "Traceback"/"Caused by"/exception line continues the
-            # same logical error (chained exceptions). Absorb buffered blanks.
+        if is_continuation(line):
             self._block.lines.extend(self._pending_blanks)
             self._pending_blanks = []
             self._block.lines.append(line)
+            if _CHAIN_BRIDGE.search(line):
+                self._chain_pending = True
+            return
+
+        if is_trigger(line):
+            if self._chain_pending:
+                # Chained exception (had a "During handling"/"Caused by" bridge):
+                # same logical error, keep assembling.
+                self._block.lines.extend(self._pending_blanks)
+                self._pending_blanks = []
+                self._block.lines.append(line)
+                self._chain_pending = False
+                return
+            # A fresh trigger with no bridge = a new, unrelated error. Flush the
+            # current block and start a new one (don't merge two errors).
+            self._flush()
+            self._block = _Block(lines=[line])
             return
 
         # A non-blank, non-continuation line ends the block.
@@ -180,6 +204,7 @@ class LogWatcher:
 
     def _flush(self) -> None:
         self._pending_blanks = []
+        self._chain_pending = False
         if self._block is None:
             return
         block, self._block = self._block, None
