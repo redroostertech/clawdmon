@@ -6,6 +6,11 @@ build/
 dist/
 .triage/
 .triage_sdk/
+.clawdmon/
 .pytest_cache/
 *.corrupt
 .DS_Store
+# Swift / SwiftPM build artifacts
+.build/
+.swiftpm/
+clawdmon.json
