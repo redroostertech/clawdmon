@@ -1,5 +1,5 @@
-from triage.context import gather
-from triage.schema import ErrorEvent, Frame
+from clawdmon.context import gather
+from clawdmon.schema import ErrorEvent, Frame
 
 
 def test_reads_source_from_disk(tmp_path):

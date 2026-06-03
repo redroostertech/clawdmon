@@ -3,7 +3,7 @@
 ## The one idea
 
 Everything downstream of capture operates on a single **normalized error event**
-(`triage.schema.ErrorEvent`). Capture is per-language and thin; the valuable,
+(`clawdmon.schema.ErrorEvent`). Capture is per-language and thin; the valuable,
 language-agnostic logic (dedup, diagnosis, reporting, fixing) is written once
 against that schema. Adopting OpenTelemetry's exception semantics as the schema
 shape keeps us interoperable with existing telemetry.

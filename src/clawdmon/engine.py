@@ -19,7 +19,7 @@ from .llm import LLMBackend
 from .report import write_report
 from .schema import ErrorEvent
 
-log = logging.getLogger("triage.engine")
+log = logging.getLogger("clawdmon.engine")
 
 
 @dataclass

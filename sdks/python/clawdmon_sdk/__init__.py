@@ -1,13 +1,13 @@
-"""triage_sdk — drop-in error capture for Python apps.
+"""clawdmon_sdk — drop-in error capture for Python apps.
 
 Two lines to instrument an app:
 
-    import triage_sdk
-    triage_sdk.init(dsn="http://localhost:5305", release="myapp@1.2.3")
+    import clawdmon_sdk
+    clawdmon_sdk.init(dsn="http://localhost:5305", release="myapp@1.2.3")
 
 After init(), uncaught exceptions (main thread and worker threads) are captured
 with full structured frames — file, line, function, in_app flag, and a few
-lines of surrounding source — and shipped to the triage ingest endpoint. You can
+lines of surrounding source — and shipped to the clawdmon ingest endpoint. You can
 also capture handled exceptions explicitly with capture_exception().
 
 Pure stdlib, no third-party deps. Capture failures never raise into your app.
@@ -41,7 +41,7 @@ class _Client:
         self.endpoint = dsn.rstrip("/") + "/events?source=native"
         self.release = release
         self.environment = environment
-        self.commit = commit or os.environ.get("TRIAGE_COMMIT")
+        self.commit = commit or os.environ.get("CLAWDMON_COMMIT")
         self.repo = repo
         self.timeout = timeout
         # Frames under cwd are "in app" by default; refine with in_app_paths.
@@ -139,7 +139,7 @@ def _build_event(exc_type, exc_value, tb: Optional[TracebackType]) -> dict:
         "server_name": platform.node(),
         "timestamp": _now(),
         "breadcrumbs": list(_breadcrumbs),
-        "sdk_name": "triage-python",
+        "sdk_name": "clawdmon-python",
         "sdk_version": __version__,
         "source": "native",
     }

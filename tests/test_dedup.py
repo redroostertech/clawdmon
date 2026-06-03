@@ -1,6 +1,6 @@
 import os
 
-from triage.dedup import DedupStore
+from clawdmon.dedup import DedupStore
 
 
 class FakeClock:

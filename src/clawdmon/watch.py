@@ -1,6 +1,6 @@
 """nodemon-style process watcher.
 
-Wraps a target command (``triage watch -- node server.js``), streams its
+Wraps a target command (``clawdmon watch -- node server.js``), streams its
 stdout+stderr through, and assembles multi-line error blocks (stack traces) into
 single ErrorEvents that flow into the Engine. This is the "watch logs, capture
 errors" half of the product, for apps that aren't instrumented with an SDK.
@@ -22,7 +22,7 @@ from typing import Callable, List, Optional
 
 from .schema import ErrorEvent, Frame
 
-log = logging.getLogger("triage.watch")
+log = logging.getLogger("clawdmon.watch")
 
 # A line that begins a new error block.
 _TRIGGERS = [
@@ -131,7 +131,7 @@ def parse_block(text: str, language: Optional[str] = None) -> ErrorEvent:
         frames=frames,
         language=language,
         source="native",
-        sdk_name="triage-watch",
+        sdk_name="clawdmon-watch",
         extra={"raw": text[:8000]},
     )
 
@@ -234,7 +234,7 @@ def run_watch(cmd: List[str], on_event: Callable[[ErrorEvent], None],
     """Run ``cmd``, tee its combined output, and emit detected error events.
 
     Returns the child's exit code. The child's output is also forwarded to
-    ``out`` (default: this process's stdout) so triage is transparent — like
+    ``out`` (default: this process's stdout) so clawdmon is transparent — like
     nodemon, you still see your app's logs.
     """
     sink = out if out is not None else sys.stdout

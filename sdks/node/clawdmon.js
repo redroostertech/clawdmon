@@ -1,15 +1,15 @@
 'use strict';
 /**
- * triage Node.js capture SDK.
+ * clawdmon Node.js capture SDK.
  *
  * Two lines to instrument an app:
  *
- *   const triage = require('./triage');
- *   triage.init({ dsn: 'http://localhost:5305', release: 'myapp@1.2.3' });
+ *   const clawdmon = require('./clawdmon');
+ *   clawdmon.init({ dsn: 'http://localhost:5305', release: 'myapp@1.2.3' });
  *
  * Registers handlers for uncaughtException and unhandledRejection, parses
  * V8 stack traces into structured frames (file, line, column, function,
- * in_app), and ships normalized events to the triage ingest endpoint.
+ * in_app), and ships normalized events to the clawdmon ingest endpoint.
  *
  * Zero dependencies (uses the built-in http/https). Capture failures are
  * swallowed so telemetry never crashes the host app.
@@ -25,12 +25,12 @@ const breadcrumbs = [];
 const MAX_BREADCRUMBS = 50;
 
 function init(options = {}) {
-  if (!options.dsn) throw new Error('triage.init requires a dsn');
+  if (!options.dsn) throw new Error('clawdmon.init requires a dsn');
   client = {
     endpoint: options.dsn.replace(/\/+$/, '') + '/events?source=native',
     release: options.release || null,
     environment: options.environment || 'production',
-    commit: options.commit || process.env.TRIAGE_COMMIT || null,
+    commit: options.commit || process.env.CLAWDMON_COMMIT || null,
     repo: options.repo || null,
     timeout: options.timeout || 5000,
     cwd: options.appRoot ? path.resolve(options.appRoot) : process.cwd(),
@@ -113,7 +113,7 @@ function buildEvent(err) {
     server_name: os.hostname(),
     timestamp: new Date().toISOString(),
     breadcrumbs: breadcrumbs.slice(),
-    sdk_name: 'triage-node',
+    sdk_name: 'clawdmon-node',
     sdk_version: '1.0.0',
     source: 'native',
   };

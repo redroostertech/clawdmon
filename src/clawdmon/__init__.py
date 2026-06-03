@@ -1,4 +1,4 @@
-"""triage — AI-native debugging.
+"""clawdmon — AI-native debugging.
 
 Watch logs / capture errors -> normalize -> dedupe -> diagnose with an LLM ->
 write a markdown report (free) and, on the Pro tier, open a ticket and an

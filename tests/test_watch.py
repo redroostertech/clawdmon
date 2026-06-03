@@ -1,4 +1,4 @@
-from triage.watch import LogWatcher, is_continuation, is_trigger, parse_block
+from clawdmon.watch import LogWatcher, is_continuation, is_trigger, parse_block
 
 PY_TRACE = """Traceback (most recent call last):
   File "/app/server.py", line 42, in handle

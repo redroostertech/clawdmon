@@ -1,7 +1,7 @@
 """Configuration and tier model.
 
 Config resolves from (lowest -> highest precedence): built-in defaults, a JSON
-config file, then environment variables (TRIAGE_*). No third-party deps.
+config file, then environment variables (CLAWDMON_*). No third-party deps.
 
 Tiers:
   free  -> capture + dedup + diagnosis + markdown report (observability only)
@@ -24,8 +24,8 @@ class Config:
     tier: str = TIER_FREE
 
     # Storage
-    data_dir: str = ".triage"
-    reports_dir: str = ".triage/reports"
+    data_dir: str = ".clawdmon"
+    reports_dir: str = ".clawdmon/reports"
 
     # Dedup
     cooldown_seconds: float = 3600.0
@@ -71,7 +71,7 @@ class Config:
         env = os.environ if env is None else env
         cfg = Config()
 
-        path = path or env.get("TRIAGE_CONFIG")
+        path = path or env.get("CLAWDMON_CONFIG")
         if path and os.path.exists(path):
             with open(path, "r", encoding="utf-8") as fh:
                 file_data = json.load(fh)
@@ -87,25 +87,25 @@ class Config:
 def _from_env(env: Dict[str, str]) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     mapping = {
-        "TRIAGE_TIER": "tier",
-        "TRIAGE_DATA_DIR": "data_dir",
-        "TRIAGE_REPORTS_DIR": "reports_dir",
-        "TRIAGE_COOLDOWN_SECONDS": ("cooldown_seconds", float),
-        "TRIAGE_LLM_BACKEND": "llm_backend",
-        "TRIAGE_LLM_MODEL": "llm_model",
-        "TRIAGE_LLM_BASE_URL": "llm_base_url",
-        "TRIAGE_LLM_API_KEY": "llm_api_key",
-        "TRIAGE_LLM_TIMEOUT": ("llm_timeout", float),
-        "TRIAGE_HOST": "host",
-        "TRIAGE_PORT": ("port", int),
-        "TRIAGE_REPO_PATH": "repo_path",
-        "TRIAGE_AUTO_FIX": ("auto_fix", _as_bool),
-        "TRIAGE_AUTO_OPEN_PR": ("auto_open_pr", _as_bool),
-        "TRIAGE_TEST_COMMAND": "test_command",
-        "TRIAGE_JIRA_BACKEND": "jira_backend",
-        "TRIAGE_JIRA_BASE_URL": "jira_base_url",
-        "TRIAGE_JIRA_PROJECT": "jira_project",
-        "TRIAGE_JIRA_TOKEN": "jira_token",
+        "CLAWDMON_TIER": "tier",
+        "CLAWDMON_DATA_DIR": "data_dir",
+        "CLAWDMON_REPORTS_DIR": "reports_dir",
+        "CLAWDMON_COOLDOWN_SECONDS": ("cooldown_seconds", float),
+        "CLAWDMON_LLM_BACKEND": "llm_backend",
+        "CLAWDMON_LLM_MODEL": "llm_model",
+        "CLAWDMON_LLM_BASE_URL": "llm_base_url",
+        "CLAWDMON_LLM_API_KEY": "llm_api_key",
+        "CLAWDMON_LLM_TIMEOUT": ("llm_timeout", float),
+        "CLAWDMON_HOST": "host",
+        "CLAWDMON_PORT": ("port", int),
+        "CLAWDMON_REPO_PATH": "repo_path",
+        "CLAWDMON_AUTO_FIX": ("auto_fix", _as_bool),
+        "CLAWDMON_AUTO_OPEN_PR": ("auto_open_pr", _as_bool),
+        "CLAWDMON_TEST_COMMAND": "test_command",
+        "CLAWDMON_JIRA_BACKEND": "jira_backend",
+        "CLAWDMON_JIRA_BASE_URL": "jira_base_url",
+        "CLAWDMON_JIRA_PROJECT": "jira_project",
+        "CLAWDMON_JIRA_TOKEN": "jira_token",
     }
     for envk, target in mapping.items():
         if envk not in env or env[envk] == "":

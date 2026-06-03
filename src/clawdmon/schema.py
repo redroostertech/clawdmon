@@ -1,4 +1,4 @@
-"""Normalized error-event schema — the language-agnostic core of triage.
+"""Normalized error-event schema — the language-agnostic core of clawdmon.
 
 Aligned with OpenTelemetry exception semantic conventions
 (https://opentelemetry.io/docs/specs/semconv/exceptions/) so that events

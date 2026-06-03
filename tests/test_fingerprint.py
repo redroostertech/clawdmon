@@ -1,5 +1,5 @@
-from triage.fingerprint import fingerprint, normalize_message, short_title
-from triage.schema import ErrorEvent, Frame
+from clawdmon.fingerprint import fingerprint, normalize_message, short_title
+from clawdmon.schema import ErrorEvent, Frame
 
 
 def _ev(msg, frames, exc="KeyError"):

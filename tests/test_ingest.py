@@ -1,4 +1,4 @@
-from triage.ingest import detect_source, normalize
+from clawdmon.ingest import detect_source, normalize
 
 
 def test_detect_and_normalize_sentry():

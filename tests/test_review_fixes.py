@@ -1,11 +1,11 @@
 """Regression tests for issues found in the adversarial review pass."""
-from triage.config import Config
-from triage.dedup import DedupStore
-from triage.diagnose import _balanced_object, _parse_json, build_prompt
-from triage.fingerprint import fingerprint
-from triage.ingest import _looks_like_sha, normalize
-from triage.schema import ErrorEvent, Frame
-from triage.watch import LogWatcher
+from clawdmon.config import Config
+from clawdmon.dedup import DedupStore
+from clawdmon.diagnose import _balanced_object, _parse_json, build_prompt
+from clawdmon.fingerprint import fingerprint
+from clawdmon.ingest import _looks_like_sha, normalize
+from clawdmon.schema import ErrorEvent, Frame
+from clawdmon.watch import LogWatcher
 
 
 def _ev(frames, msg="boom", exc="KeyError"):
@@ -159,7 +159,7 @@ def test_build_prompt_caps_frames():
     frames = [Frame(function=f"f{i}", filename="x.py", lineno=i, in_app=True)
               for i in range(500)]
     ev = _ev(frames)
-    prompt = build_prompt(ev, __import__("triage.context",
+    prompt = build_prompt(ev, __import__("clawdmon.context",
                           fromlist=["gather"]).gather(ev))
     assert "frames elided" in prompt
 
@@ -212,7 +212,7 @@ def test_suppressed_counts_since_last_diagnosis(tmp_path):
 
 
 def test_context_offset_alignment_when_pre_exceeds_lineno():
-    from triage.context import gather
+    from clawdmon.context import gather
 
     ev = ErrorEvent(
         exception_type="E",

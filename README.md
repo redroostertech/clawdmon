@@ -1,4 +1,6 @@
-# triage — AI-native debugging
+# Clawdmon — AI-native debugging
+
+> Catches your errors mid-air and hands back a fix. "nodemon for production errors."
 
 Watch logs / capture errors → normalize → dedupe → **diagnose with an LLM** →
 write a markdown report. On the **Pro** tier, open a ticket and an autonomous
@@ -22,14 +24,14 @@ Pure-Python, **zero third-party dependencies** (stdlib only). Python 3.8+.
 Errors are captured from the **runtime's exception mechanism** (Python
 `sys.excepthook`, Node `uncaughtException`, …) — not by parsing log strings. You
 add two lines of init; you don't rewrite how you log. Already on **Sentry** or
-**OpenTelemetry**? Point them at the ingest endpoint and triage normalizes their
+**OpenTelemetry**? Point them at the ingest endpoint and clawdmon normalizes their
 payloads into one canonical schema — language-agnostic on day one.
 
 ## Install
 
 ```bash
-pip install -e .            # installs the `triage` CLI
-# or run without installing:  PYTHONPATH=src python3 -m triage ...
+pip install -e .            # installs the `clawdmon` CLI
+# or run without installing:  PYTHONPATH=src python3 -m clawdmon ...
 ```
 
 ## Quickstart
@@ -37,32 +39,32 @@ pip install -e .            # installs the `triage` CLI
 **1. Wrap a process (no SDK needed)** — like nodemon, you still see your logs:
 
 ```bash
-triage watch -- python examples/buggy_app.py
-triage report                       # list captured errors + report paths
+clawdmon watch -- python examples/buggy_app.py
+clawdmon report                       # list captured errors + report paths
 ```
 
 **2. Instrument an app with the SDK** and run the ingest server:
 
 ```bash
-triage serve --port 5305            # terminal 1
+clawdmon serve --port 5305            # terminal 1
 ```
 ```python
 # terminal 2 — your app
-import triage_sdk
-triage_sdk.init(dsn="http://localhost:5305", release="myapp@1.2.3",
+import clawdmon_sdk
+clawdmon_sdk.init(dsn="http://localhost:5305", release="myapp@1.2.3",
                 commit="<git-sha>")     # commit links errors to source
 ```
 ```js
 // Node
-const triage = require('triage');
-triage.init({ dsn: 'http://localhost:5305', release: 'myapp@1.2.3' });
+const clawdmon = require('clawdmon');
+clawdmon.init({ dsn: 'http://localhost:5305', release: 'myapp@1.2.3' });
 ```
 
 **3. Diagnose a single event** (e.g. a Sentry payload) from a file or stdin:
 
 ```bash
-triage diagnose event.json --source sentry
-cat event.json | triage diagnose - --source auto
+clawdmon diagnose event.json --source sentry
+cat event.json | clawdmon diagnose - --source auto
 ```
 
 ## LLM backends
@@ -72,9 +74,9 @@ cat event.json | triage diagnose - --source auto
 (local `codex` CLI). Configure via env or config file:
 
 ```bash
-export TRIAGE_LLM_BACKEND=openai
-export TRIAGE_LLM_BASE_URL=http://localhost:5304/v1   # lana-proxy
-export TRIAGE_LLM_MODEL=claude-sonnet-4-6
+export CLAWDMON_LLM_BACKEND=openai
+export CLAWDMON_LLM_BASE_URL=http://localhost:5304/v1   # lana-proxy
+export CLAWDMON_LLM_MODEL=claude-sonnet-4-6
 ```
 
 ## Tiers
@@ -98,10 +100,10 @@ export TRIAGE_LLM_MODEL=claude-sonnet-4-6
 
 ## Configuration
 
-Env vars (`TRIAGE_*`) or a JSON file (`--config triage.json`). Key settings:
+Env vars (`CLAWDMON_*`) or a JSON file (`--config clawdmon.json`). Key settings:
 `tier`, `llm_backend`, `llm_base_url`, `cooldown_seconds`, `repo_path`,
 `auto_fix`, `auto_open_pr`, `test_command`, `jira_*`. See `docs/SCHEMA.md` and
-`src/triage/config.py`.
+`src/clawdmon/config.py`.
 
 ## Development
 

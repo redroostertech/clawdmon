@@ -1,10 +1,10 @@
-"""triage command-line interface.
+"""clawdmon command-line interface.
 
-    triage serve                      # run the HTTP ingest server
-    triage watch -- node server.js    # wrap a process, capture errors live
-    triage diagnose event.json        # diagnose a single event from a file/stdin
-    triage report                     # list known errors / reports
-    triage version
+    clawdmon serve                      # run the HTTP ingest server
+    clawdmon watch -- node server.js    # wrap a process, capture errors live
+    clawdmon diagnose event.json        # diagnose a single event from a file/stdin
+    clawdmon report                     # list known errors / reports
+    clawdmon version
 """
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
 
     if args.command == "version" or args.version:
-        print(f"triage {__version__}")
+        print(f"clawdmon {__version__}")
         return 0
 
     cfg = _config_from_args(args)
@@ -60,7 +60,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="triage", description="AI-native debugging.")
+    p = argparse.ArgumentParser(prog="clawdmon", description="AI-native debugging.")
     p.add_argument("--version", action="store_true", help="print version and exit")
     p.add_argument("-v", "--verbose", action="store_true")
     p.add_argument("--config", help="path to JSON config file")
@@ -113,7 +113,7 @@ def _cmd_watch(cfg: Config, cmd: List[str], args) -> int:
     from .watch import run_watch
 
     if not cmd:
-        print("usage: triage watch -- <command> [args...]", file=sys.stderr)
+        print("usage: clawdmon watch -- <command> [args...]", file=sys.stderr)
         return 2
     engine = Engine(cfg)
 
@@ -125,14 +125,14 @@ def _cmd_watch(cfg: Config, cmd: List[str], args) -> int:
             tag = "NEW" if result.is_new else "seen"
             if result.suppressed:
                 tag = "suppressed"
-            print(f"\n[triage] {tag} {result.fingerprint} {result.title}",
+            print(f"\n[clawdmon] {tag} {result.fingerprint} {result.title}",
                   file=sys.stderr)
             if result.report_path:
-                print(f"[triage] report: {result.report_path}", file=sys.stderr)
-        except Exception as exc:  # never let triage crash the watched app
-            print(f"[triage] error handling event: {exc}", file=sys.stderr)
+                print(f"[clawdmon] report: {result.report_path}", file=sys.stderr)
+        except Exception as exc:  # never let clawdmon crash the watched app
+            print(f"[clawdmon] error handling event: {exc}", file=sys.stderr)
 
-    print(f"[triage] watching: {' '.join(cmd)}", file=sys.stderr)
+    print(f"[clawdmon] watching: {' '.join(cmd)}", file=sys.stderr)
     return run_watch(cmd, on_event, language=args.language)
 
 

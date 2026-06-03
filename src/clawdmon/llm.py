@@ -9,7 +9,7 @@ Backends:
   - anthropic: Anthropic Messages API (Claude).
   - codex   : shells out to the local `codex` CLI in non-interactive mode.
 
-Only stdlib (urllib) is used for HTTP so triage stays dependency-free.
+Only stdlib (urllib) is used for HTTP so clawdmon stays dependency-free.
 """
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ class MockBackend(LLMBackend):
                 exc = line.split(":", 1)[1].strip() or exc
                 break
         diagnosis = {
-            "summary": f"Automated triage of {exc} (mock backend).",
+            "summary": f"Automated diagnosis of {exc} (mock backend).",
             "root_cause": (
                 "Mock backend: no live model configured. The crash frame and "
                 "surrounding source are included below for manual review."

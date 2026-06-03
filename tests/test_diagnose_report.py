@@ -1,10 +1,10 @@
 import json
 
-from triage.config import Config
-from triage.diagnose import _parse_json, build_prompt, diagnose
-from triage.llm import LLMBackend
-from triage.report import render, write_report
-from triage.schema import ErrorEvent, Frame
+from clawdmon.config import Config
+from clawdmon.diagnose import _parse_json, build_prompt, diagnose
+from clawdmon.llm import LLMBackend
+from clawdmon.report import render, write_report
+from clawdmon.schema import ErrorEvent, Frame
 
 
 def _event():
@@ -53,7 +53,7 @@ def test_diagnose_handles_prose_fallback():
 
 
 def test_diagnose_handles_backend_error():
-    from triage.llm import LLMError
+    from clawdmon.llm import LLMError
 
     class Boom(LLMBackend):
         def complete(self, s, u):
@@ -72,7 +72,7 @@ def test_parse_json_balanced_span():
 
 
 def test_build_prompt_includes_source_and_frames():
-    from triage.context import gather
+    from clawdmon.context import gather
 
     ev = _event()
     prompt = build_prompt(ev, gather(ev))
@@ -94,7 +94,7 @@ def test_write_report(tmp_path):
 
 
 def test_render_shows_diagnosis_failure():
-    from triage.diagnose import Diagnosis
+    from clawdmon.diagnose import Diagnosis
 
     ev = _event()
     diag = Diagnosis(fingerprint="ff", title="t", error="boom")

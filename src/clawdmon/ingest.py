@@ -1,12 +1,12 @@
 """Ingest adapters: normalize external error formats into ErrorEvent.
 
-This is what makes triage language-agnostic on day one: rather than requiring a
+This is what makes clawdmon language-agnostic on day one: rather than requiring a
 native SDK for every language, customers already running Sentry or OpenTelemetry
 can point their existing pipeline at us and we collapse their payloads into the
 canonical schema.
 
 Supported sources:
-  - native : payloads already in (or close to) the triage schema
+  - native : payloads already in (or close to) the clawdmon schema
   - sentry : Sentry "store"/event JSON (exception.values[].stacktrace.frames[])
   - otel   : OTel span with exception event attributes / log record
 """

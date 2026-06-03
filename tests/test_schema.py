@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from triage.schema import Breadcrumb, ErrorEvent, Frame, SchemaError
+from clawdmon.schema import Breadcrumb, ErrorEvent, Frame, SchemaError
 
 
 def test_minimal_event_requires_type():

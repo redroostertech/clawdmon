@@ -3,13 +3,13 @@ import threading
 import urllib.error
 import urllib.request
 
-from triage.config import Config
-from triage.dedup import DedupStore
-from triage.diagnose import diagnose
-from triage.engine import Engine
-from triage.pipeline import run_pipeline
-from triage.schema import ErrorEvent, Frame
-from triage.server import make_server
+from clawdmon.config import Config
+from clawdmon.dedup import DedupStore
+from clawdmon.diagnose import diagnose
+from clawdmon.engine import Engine
+from clawdmon.pipeline import run_pipeline
+from clawdmon.schema import ErrorEvent, Frame
+from clawdmon.server import make_server
 
 
 def _cfg(tmp_path, **kw):
@@ -46,7 +46,7 @@ def test_pipeline_ticket_only_when_auto_fix_off(tmp_path):
     diag = diagnose(ev, cfg)
     res = run_pipeline(ev, diag, cfg)
     assert res["status"] == "ticket_only"
-    assert res["ticket"]["key"].startswith("TRIAGE-")
+    assert res["ticket"]["key"].startswith("CLAWDMON-")
     # ticket file written
     import os
     assert os.path.exists(res["ticket"]["path"])

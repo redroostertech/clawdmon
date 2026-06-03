@@ -3,7 +3,7 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "triage"
+name = "clawdmon"
 version = "1.0.0"
 description = "AI-native debugging: watch logs, capture errors, diagnose with an LLM, and auto-fix via PR."
 readme = "README.md"
@@ -14,7 +14,7 @@ keywords = ["debugging", "observability", "errors", "llm", "ai", "sentry", "open
 dependencies = []  # stdlib-only by design
 
 [project.scripts]
-triage = "triage.cli:main"
+clawdmon = "clawdmon.cli:main"
 
 [project.optional-dependencies]
 dev = ["pytest"]

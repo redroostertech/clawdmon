@@ -24,13 +24,13 @@ from .engine import Engine
 from .ingest import normalize
 from .schema import SchemaError
 
-log = logging.getLogger("triage.server")
+log = logging.getLogger("clawdmon.server")
 
 MAX_BODY_BYTES = 5 * 1024 * 1024  # 5 MiB cap to bound memory per request
 
 
 class _Handler(BaseHTTPRequestHandler):
-    server_version = "triage/1.0"
+    server_version = "clawdmon/1.0"
     engine: Engine = None  # set on the server instance subclass
     # Reset slow/idle clients instead of parking a thread on them indefinitely
     # (mitigates trivial slowloris-style connection exhaustion).
@@ -148,7 +148,7 @@ def make_server(cfg: Config, engine: Optional[Engine] = None) -> ThreadingHTTPSe
 def serve(cfg: Config, engine: Optional[Engine] = None) -> None:
     httpd = make_server(cfg, engine)
     host, port = httpd.server_address[:2]
-    log.info("triage ingest server listening on http://%s:%s (tier=%s, llm=%s)",
+    log.info("clawdmon ingest server listening on http://%s:%s (tier=%s, llm=%s)",
              host, port, cfg.tier, cfg.llm_backend)
     try:
         httpd.serve_forever()
